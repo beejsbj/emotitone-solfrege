@@ -14,7 +14,7 @@ This skill is temporary. Retire it after the Plan records the visual pass and fi
 Resolve the repository root and verify that the work belongs to `emotitone-solfrege`. Read:
 
 1. `src/style-guide/DESIGN_SYSTEM_TRACKER.md` completely — the current Plan, dependencies, collision points, and next gates.
-2. `src/style-guide/DESIGN_LOG.md` is frozen as of 2026-10-09: read it for history, never append; receipts go in the PR body.
+2. `src/style-guide/DESIGN_LOG.md` is frozen as of 2026-10-09: read it for history, never append; receipts go in the PR body. To find the defects a unit's lab recorded, read the frozen log and the unit's open and merged PRs.
 
 Inspect live Git state. Recompute the current branch, mainline, dirty files, worktrees, tests, and active sessions. When editing, create a focused branch from the current mainline, normally the latest `origin/main`; do not infer branch state from the Plan or Log.
 

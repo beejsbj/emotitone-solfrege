@@ -1,9 +1,10 @@
-import { onScopeDispose, ref, watch, type Ref } from "vue";
+import { onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
 import { decodePhraseShare, phraseShareToken, type SharedPhrase } from "@/services/phraseShare";
 import { usePhrasesStore } from "@/stores/phrases";
 import { saveFailureNotice } from "@/services/safeStorage";
 
-/** What the arrival notice says, while it shows. */
+type LinkResult = { url: string; state: "copying" | "copied" | "blocked" };
+export const sharedPhraseLink = shallowRef<LinkResult | null>(null);
 export const sharedPhraseNotice = ref<string | null>(null);
 const NOTICE_MS = 5000;
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -11,13 +12,34 @@ let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 function scheduleNoticeExpiry() {
   clearTimeout(noticeTimer);
   if (!sharedPhraseNotice.value || saveFailureNotice.value) return;
-  noticeTimer = setTimeout(() => { sharedPhraseNotice.value = null; }, NOTICE_MS);
+  // A link that still needs copying stays selectable until dismissed.
+  if (sharedPhraseLink.value && sharedPhraseLink.value.state !== "copied") return;
+  noticeTimer = setTimeout(dismissSharedPhraseNotice, NOTICE_MS);
 }
 
 /** Every sharing result gets a fresh display period, after any save warning. */
-export function announceSharedPhrase(message: string) {
+export function announceSharedPhrase(message: string, link: LinkResult | null = null) {
+  sharedPhraseLink.value = link;
   sharedPhraseNotice.value = message;
   scheduleNoticeExpiry();
+}
+
+/** Start the write in the click itself. A retry also gets its own fresh gesture. */
+export async function copyPhraseLink(url: string): Promise<boolean> {
+  const attempt = { url, state: "copying" } as const;
+  announceSharedPhrase("Copying link…", attempt);
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    if (sharedPhraseLink.value === attempt) {
+      announceSharedPhrase("Clipboard unavailable. Select the link to copy it.", { url, state: "blocked" });
+    }
+    return false;
+  }
+  // A slow permission response must not reopen a dismissed or replaced link.
+  if (sharedPhraseLink.value !== attempt) return false;
+  announceSharedPhrase("Link copied.", { url, state: "copied" });
+  return true;
 }
 
 // Both notices use the same compact slot. Keep a hidden share result until the
@@ -26,6 +48,7 @@ watch(saveFailureNotice, scheduleNoticeExpiry, { flush: "sync" });
 
 export function dismissSharedPhraseNotice() {
   clearTimeout(noticeTimer);
+  sharedPhraseLink.value = null;
   sharedPhraseNotice.value = null;
 }
 

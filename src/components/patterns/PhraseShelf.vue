@@ -50,7 +50,7 @@ import {
   type ReelEntry,
 } from "@/domain/phraseBook";
 import { logNotesToStrudel } from "@/services/StrudelNotation";
-import { announceSharedPhrase } from "@/composables/useSharedPhraseLink";
+import { announceSharedPhrase, copyPhraseLink } from "@/composables/useSharedPhraseLink";
 import { phraseShareUrl } from "@/services/phraseShare";
 import { loopLengthMs } from "@/services/recordedTiming";
 import { strudelUrl } from "@/services/strudelLink";
@@ -100,14 +100,30 @@ watch(() => phrasesStore.refusedSaves, () => { dismissedNotice.value = null; });
 const shownNotice = computed(() =>
   phrasesStore.shelfNotice !== dismissedNotice.value ? phrasesStore.shelfNotice : null);
 
+// Desktop browsers also expose Web Share. Reserve the native sheet for
+// touch-first devices without a mouse, including when a pointer is attached later.
+const touch = window.matchMedia?.("(pointer: coarse) and (hover: none)");
+const mouse = window.matchMedia?.("(any-pointer: fine)");
+const useShareSheet = ref(false);
+function updateShareMethod() {
+  useShareSheet.value = typeof navigator.share === "function" && !!touch?.matches && !mouse?.matches;
+}
+updateShareMethod();
+touch?.addEventListener?.("change", updateShareMethod);
+mouse?.addEventListener?.("change", updateShareMethod);
+
 const linkCopiedId = ref<string | null>(null);
 const deleteArmedId = ref<string | null>(null);
 const now = ref(Date.now());
+let shareRequest = 0;
 let linkTimer: ReturnType<typeof setTimeout> | undefined;
 let deleteTimer: ReturnType<typeof setTimeout> | undefined;
 const clockTimer = setInterval(() => { now.value = Date.now(); }, 30_000);
 
 onBeforeUnmount(() => {
+  shareRequest++;
+  touch?.removeEventListener?.("change", updateShareMethod);
+  mouse?.removeEventListener?.("change", updateShareMethod);
   clearTimeout(linkTimer);
   clearTimeout(deleteTimer);
   clearInterval(clockTimer);
@@ -204,7 +220,8 @@ function actionsFor(phrase: Phrase, title: string, inPlace: boolean): PatternStr
   const linkCopied = linkCopiedId.value === phrase.id;
   const share: PatternStripAction = {
     kind: "share",
-    label: linkCopied ? `Copied a link to ${title}` : `Share ${title} as a link`,
+    label: linkCopied ? `Copied a link to ${title}`
+      : useShareSheet.value ? `Share ${title} as a link` : `Copy link to ${title}`,
     done: linkCopied,
     disabled: !phrase.notes.length,
   };
@@ -477,39 +494,38 @@ function showLinkCopied(id: string) {
   }, 1500);
 }
 
-async function deliverLink(id: string, url: string, title: string) {
-  // The phone's share sheet where there is one; otherwise copy the link.
-  if (typeof navigator.share === "function") {
+async function sharePhrase(id: string) {
+  const phrase = phrasesStore.findPhrase(id);
+  if (!phrase?.notes.length) return;
+  const request = ++shareRequest;
+  linkCopiedId.value = null;
+  const title = shareTitle(sharedName(phrase));
+  const prepared = preparedLinks.get(id);
+  let url: string;
+  try {
+    // No await on a cache hit, so the tap is still fresh.
+    url = prepared?.signature === shareSignature(phrase) ? prepared.url : await buildLink(phrase);
+  } catch {
+    if (request === shareRequest) {
+      announceSharedPhrase("This phrase could not be shared as a link. It may be too large.");
+    }
+    return;
+  }
+  // An older compression must not overwrite a newer copy or open a share sheet.
+  if (request !== shareRequest) return;
+  if (useShareSheet.value) {
     try {
       await navigator.share({ title, url });
       return;
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (request !== shareRequest) return;
+      if (error && typeof error === "object" && "name" in error && error.name === "AbortError") {
+        announceSharedPhrase("Sharing cancelled.");
+        return;
+      }
     }
   }
-  try {
-    await navigator.clipboard.writeText(url);
-    showLinkCopied(id);
-  } catch {
-    // Neither the share sheet nor the clipboard would take it: show the link
-    // so it can be copied by hand rather than failing silently.
-    window.prompt("Copy this link to share the phrase", url);
-  }
-}
-
-function sharePhrase(id: string) {
-  const phrase = phrasesStore.findPhrase(id);
-  if (!phrase?.notes.length) return;
-  const title = shareTitle(sharedName(phrase));
-  const prepared = preparedLinks.get(id);
-  // No await before handing the link over, so the tap is still fresh.
-  if (prepared?.signature === shareSignature(phrase)) {
-    void deliverLink(id, prepared.url, title);
-    return;
-  }
-  void buildLink(phrase).then((url) => deliverLink(id, url, title)).catch(() => {
-    announceSharedPhrase("This phrase could not be shared as a link. It may be too large.");
-  });
+  if (await copyPhraseLink(url) && request === shareRequest) showLinkCopied(id);
 }
 
 function openInStrudel(id: string) {

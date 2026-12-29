@@ -5,6 +5,7 @@ import SharedPhraseNotice from "@/components/ui/SharedPhraseNotice.vue";
 import SaveFailureNotice from "@/components/ui/SaveFailureNotice.vue";
 import {
   announceSharedPhrase,
+  copyPhraseLink,
   dismissSharedPhraseNotice,
   sharedPhraseNotice,
 } from "@/composables/useSharedPhraseLink";
@@ -27,6 +28,7 @@ describe("sharing result notices", () => {
     save.unmount();
     dismissSharedPhraseNotice();
     resetSaveFailure();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
@@ -42,6 +44,36 @@ describe("sharing result notices", () => {
     vi.advanceTimersByTime(1);
     await nextTick();
     expect(shared.find('[role="status"]').exists()).toBe(false);
+  });
+
+  it("keeps a manual link available after a save warning when the clipboard is missing", async () => {
+    const url = "https://example.org/#phrase=test";
+    vi.stubGlobal("navigator", {});
+    await copyPhraseLink(url);
+    expect(shared.get("input").element.value).toBe(url);
+    reportSaveFailure("quota", "notice-test");
+    await nextTick();
+    expect(shared.find("input").exists()).toBe(false);
+    dismissSaveFailure();
+    vi.advanceTimersByTime(10000);
+    await nextTick();
+    expect(shared.get("input").element.value).toBe(url);
+    await shared.get("input").trigger("keydown", { key: "Escape" });
+    expect(shared.find("input").exists()).toBe(false);
+  });
+
+  it("ignores a clipboard permission result after dismissal", async () => {
+    let finish!: () => void;
+    const writeText = () => new Promise<void>((resolve) => { finish = resolve; });
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const copy = copyPhraseLink("https://example.org/#phrase=test");
+    await nextTick();
+    await shared.get('button[aria-label="Dismiss link"]').trigger("click");
+    finish();
+    await copy;
+    await nextTick();
+    expect(shared.find("input").exists()).toBe(false);
+    expect(sharedPhraseNotice.value).toBeNull();
   });
 
   it.each([true, false])("holds the share result behind a save warning that arrives first: %s", async (saveFirst) => {

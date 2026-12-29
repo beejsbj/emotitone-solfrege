@@ -127,7 +127,8 @@ function wirePhrase(phrase: Pick<Phrase, "name" | "notes" | "context" | "duratio
     b: bpm,
     o: octave,
     s: { ...(shape ?? NEUTRAL_SHAPE) },
-    d: round(phrase.duration),
+    // A fraction of a millisecond past an authored rest adds a whole Looper bar.
+    d: phrase.duration,
     n: [...phrase.notes]
       .sort((left, right) => left.pressTime - right.pressTime)
       .map((note) => wireNote(note, start)),

@@ -8,6 +8,9 @@ import {
   readSharedPhrase,
   type SharedPhrase,
 } from "@/services/phraseShare";
+import { phraseLengthBars } from "@/domain/looper";
+import { createPhraseBook, getTake, receivePhrase } from "@/domain/phraseBook";
+import { NEUTRAL_SHAPE } from "@/services/shape";
 import type { PatternNote } from "@/types/patterns";
 
 afterEach(() => {
@@ -111,6 +114,22 @@ describe("phrase links", () => {
     expect(borrowed.articulation).toEqual(phrase.notes[2].articulation);
   });
 
+  it("keeps authored silence at the same bar boundary when opening a link", async () => {
+    const bpm = 137;
+    const duration = 7 * (240_000 / bpm); // Rounds up to 12263 ms, just into bar eight.
+    const source: SharedPhrase = {
+      context: { key: "C", mode: "major", bpm, octave: 4, instrument: "sine", shape: NEUTRAL_SHAPE },
+      notes: [note("C4", 0, 100)],
+      duration,
+    };
+    const url = await phraseShareUrl(source, "https://example.org/");
+    const received = await decodePhraseShare(phraseShareToken(new URL(url).hash)!);
+    expect(received?.duration).toBe(duration);
+    const book = createPhraseBook(source.context, 0);
+    receivePhrase(book, received!, 1);
+    expect(phraseLengthBars(getTake(book))).toBe(7);
+  });
+
   it("keeps an ordinary phrase short enough to paste into a message", async () => {
     const sixteen: SharedPhrase = {
       ...phrase,
@@ -187,6 +206,14 @@ describe("phrase links", () => {
       s: { cutoff: 12000, resonance: 0, room: 0, delay: 0, attack: null, release: null },
       n: [{ n: "C4", o: 4, t: 0, l: 200, d: 1, i: 0 }],
     }));
+
+    it.each([
+      [500, 500],
+      [100.5, 200],
+      [PHRASE_SHARE_LIMITS.durationMs + 0.25, PHRASE_SHARE_LIMITS.durationMs],
+    ])("reads version 1 duration %s within sounding and maximum bounds", (duration, expected) => {
+      expect(readSharedPhrase({ ...valid(), d: duration })?.duration).toBe(expected);
+    });
 
     it("accepts the minimal phrase these cases break", () => {
       expect(readSharedPhrase(valid())?.notes).toHaveLength(1);

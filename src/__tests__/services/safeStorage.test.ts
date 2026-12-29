@@ -181,6 +181,18 @@ describe("persisted writes that fail", () => {
     expect(wrapper.find(".sticker").text()).toBe(FULL);
   });
 
+  it("reopens a dismissed autosave notice only when the failure changes", () => {
+    reportSaveFailure("quota", "instrument");
+    dismissSaveFailure();
+    reportSaveFailure("quota", "instrument");
+    expect(saveFailureNotice.value).toBeNull();
+    reportSaveFailure("newer", "instrument");
+    expect(saveFailureNotice.value?.message).toBe("Can't save — reload to update");
+    dismissSaveFailure();
+    reportSaveFailure("newer", "instrument");
+    expect(saveFailureNotice.value).toBeNull();
+  });
+
   it("shows the notice again when a different key fails after a dismissal", () => {
     const storage = createSafeStorage(() => ({
       getItem: () => null,

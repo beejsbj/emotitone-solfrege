@@ -154,6 +154,7 @@ describe("persistence codec", () => {
 
     expect(binding.load()).toEqual({ takes: [], tempo: 120 });
     expect(binding.outcome).toBe("newer");
+    expect(saveFailureNotice.value?.message).toBe("Can't save — reload to update");
     expect(binding.save({ takes: ["typed in the old tab"], tempo: 120 })).toBe(false);
 
     expect(backend.items.get(KEY)).toBe(fromTheFuture);
@@ -265,6 +266,40 @@ describe("persistence codec", () => {
     backend.items.set(KEY, saved);
     store.$hydrate({ runHooks: false });
     expect(store.tempo).toBe(90);
+  });
+
+  it("clears a listing failure when retry finds an identical backup", () => {
+    const { backend, binding } = setup();
+    const backupKey = `${KEY}.backup.unreadable.2026-10-10`;
+    backend.items.set(backupKey, "{broken");
+    backend.items.set(KEY, "{broken");
+    vi.spyOn(backend, "key").mockImplementationOnce(() => { throw new Error("Listing denied"); });
+    binding.load();
+    expect(hasSaveFailure.value).toBe(true);
+    expect(backend.writes).toEqual([]);
+    expect(binding.save({ takes: ["fresh"], tempo: 120 })).toBe(true);
+    expect(backend.writes).toEqual([KEY]);
+    expect(backend.items.get(backupKey)).toBe("{broken");
+    expect(hasSaveFailure.value).toBe(false);
+  });
+
+  it.each(["", ".2"])("clears a failed pre-restore listing on exact reuse of copy %s", (suffix) => {
+    const { backend, storage } = setup();
+    const source = `${KEY}.backup.v0.2026-10-10`;
+    const copy = `${KEY}.backup.pre-restore.2026-10-10${suffix}`;
+    const current = envelope(2, { takes: ["new"], tempo: 100 });
+    backend.items.set(KEY, current);
+    backend.items.set(source, JSON.stringify(["old"]));
+    backend.items.set(copy, current);
+    vi.spyOn(backend, "key").mockImplementationOnce(() => { throw new Error("Listing denied"); });
+    const restore = () => restoreBackup(source, { storage, now: () => DAY });
+    expect(restore().ok).toBe(false);
+    expect(hasSaveFailure.value).toBe(true);
+    expect(backend.items.get(KEY)).toBe(current);
+    expect(restore()).toMatchObject({ ok: true, preRestoreBackup: copy });
+    expect(backend.items.get(copy)).toBe(current);
+    expect(backend.writes).not.toContain(copy);
+    expect(hasSaveFailure.value).toBe(false);
   });
 
   it("preserves existing backups when enumeration fails, then retries safely", () => {

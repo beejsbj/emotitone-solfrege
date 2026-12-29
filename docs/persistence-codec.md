@@ -359,8 +359,12 @@ and the restore path. Four points are real choices:
   payload and classifies it again. Older or unreadable bytes are backed up
   before saving; this parses and decodes the small instrument payload on each save.
   If a newer tab has written a higher version, the older tab holds writes until reload and
-  reports "Can't save — reload to update". A failed storage read also holds
-  writes, even if access later recovers. The check and write are separate
+  reports "Can't save — reload to update" as soon as it detects the newer
+  version, including at load. Dismissing a warning hides repeats of the same
+  failure. A different failure on that key opens the notice again.
+  A failed initial read holds writes until reload. After a successful load,
+  a failed pre-save read blocks only that attempt. The next save reads again
+  and retries any pending backup. The check and write are separate
   storage operations; they do not make concurrent writes atomic. Two tabs of
   the same version: see below.
 

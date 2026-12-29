@@ -317,7 +317,13 @@ function writeBackup(
   const sameCopy = existing.find(
     (entry) => entry.label === label && entry.date === date && storage.getItem(entry.backupKey) === raw,
   );
-  if (sameCopy) return { backupKey: sameCopy.backupKey, stored: true };
+  if (sameCopy) {
+    // Reuse succeeds without a storage.write to clear a previous failure.
+    // Listing failures are reported against the first key of the day.
+    reportSaveSuccess(sameCopy.backupKey);
+    if (sameCopy.sequence > 1) reportSaveSuccess(backupKeyFor(key, label, date));
+    return { backupKey: sameCopy.backupKey, stored: true };
+  }
   const sequence = 1 + Math.max(0, ...existing.filter((entry) => entry.date === date).map((entry) => entry.sequence));
   const backupKey = backupKeyFor(key, label, date, sequence);
   return { backupKey, stored: storage.write(backupKey, raw) };
@@ -731,6 +737,7 @@ export function createPersistedBinding<T>(
           return read.state;
         case "newer":
           hold = { reason: "newer", found: read.found };
+          reportSaveFailure("newer", codec.key);
           return read.state;
         case "unreadable":
           console.error(`Saved "${codec.key}" could not be read; running on defaults.`, read.error);

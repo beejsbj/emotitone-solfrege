@@ -73,6 +73,8 @@ it('renders the worklet\'s own room and echo against the frozen native delay and
   // chords stay under the limiter's ceiling, and every room and delay setting up to 1 / 1 at the maximum
   // feedback is held under full scale.
   for (const { room, delay, peak } of actual.peaks) {
+    // The chords really sounded: upper bounds alone would let a silent render pass.
+    expect(peak, `room ${room} / delay ${delay} sounded`).toBeGreaterThan(.5)
     expect(peak, `room ${room} / delay ${delay}`).toBeLessThanOrEqual(1)
     if (!room && !delay) expect(peak).toBeLessThan(.966)
   }

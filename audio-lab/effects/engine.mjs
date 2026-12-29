@@ -33,6 +33,13 @@ function corePcm(data, shape, velocity) {
   return pcm.map(channel => Array.from(channel));
 }
 
+/**
+ * Waits until the worklet has taken every message posted before it. The processor answers a render-cost read in
+ * its port handler, in order with presses and releases, and a suspended context still answers; resume alone
+ * delivers nothing, so without this an offline render can run past a press or release before it arrives.
+ */
+const delivered = worklet => worklet.renderCost();
+
 /** The app's graph in an offline context: the real processor and bridge into a master, into the destination. */
 async function offlineWorklet(frames, callbacks = {}) {
   const context = new OfflineAudioContext(2, frames, RATE);
@@ -100,8 +107,12 @@ async function renderStop(cut) {
     await stopped;
     return context.resume();
   });
-  context.suspend(STOP.again).then(() => { worklet.press('again', [{ pitch: 69, instrumentId: 'fixture' }]); return context.resume(); });
-  context.suspend(STOP.again + .05).then(() => { worklet.release('again'); return context.resume(); });
+  context.suspend(STOP.again).then(async () => {
+    worklet.press('again', [{ pitch: 69, instrumentId: 'fixture' }]);
+    await delivered(worklet);
+    return context.resume();
+  });
+  context.suspend(STOP.again + .05).then(async () => { worklet.release('again'); await delivered(worklet); return context.resume(); });
   const buffer = await context.startRendering();
   worklet.dispose(); master.disconnect();
   const pcm = buffer.getChannelData(0);
@@ -141,9 +152,13 @@ async function renderPeak(room, delay, feedback) {
   for (let beat = 0; beat < 8; beat++) {
     const at = beat * .5;
     const press = () => { for (const pitch of [57, 61, 64, 69]) worklet.press(`${beat}-${pitch}`, [{ pitch, instrumentId: 'fixture' }]); };
-    if (beat === 0) press();
-    else context.suspend(at).then(() => { press(); return context.resume(); });
-    context.suspend(at + .4).then(() => { for (const pitch of [57, 61, 64, 69]) worklet.release(`${beat}-${pitch}`); return context.resume(); });
+    if (beat === 0) { press(); await delivered(worklet); }
+    else context.suspend(at).then(async () => { press(); await delivered(worklet); return context.resume(); });
+    context.suspend(at + .4).then(async () => {
+      for (const pitch of [57, 61, 64, 69]) worklet.release(`${beat}-${pitch}`);
+      await delivered(worklet);
+      return context.resume();
+    });
   }
   const buffer = await context.startRendering();
   worklet.dispose(); master.disconnect();

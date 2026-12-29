@@ -137,19 +137,27 @@ function latencyRow(id: string, label: string, samples: number[] | undefined, gr
 }
 
 /**
+ * With room or delay on, the dial tally times the applied change plus the dry fade (BJS-596): the room and echo
+ * ring on by design, so the row must not read as a measurement of the tail going silent.
+ */
+const wet = (results: GateResults) => Boolean(results.sends && (results.sends.room || results.sends.delay));
+
+/**
  * Mute is graded on every tap of its step: each mutes or unmutes, and a tap
  * whose change was refused or cancelled measured nothing. Fewer than
  * MUTE_TAPS measured taps fails, however fast the measured ones were.
  */
 function muteRow(results: GateResults): GateRow {
-  const row = latencyRow("mute", "Mute (tap to silent)", results.mute, true, "tap to silent");
+  const row = latencyRow("mute", wet(results) ? "Mute (tap to dry silent; room and echo ring on)" : "Mute (tap to silent)",
+    results.mute, true, wet(results) ? "tap to dry silent" : "tap to silent");
   const measured = (results.mute?.length ?? 0) + (results.unmute?.length ?? 0);
   return completeStep(row, measured, MUTE_TAPS, results.muteRefused ?? 0, "taps");
 }
 
 /** Solo likewise: PASS only once all SOLO_HOLDS holds were measured. */
 function soloRow(results: GateResults): GateRow {
-  const row = latencyRow("solo", "Solo (hold to others silent)", results.solo, true, "hold threshold to silent");
+  const row = latencyRow("solo", wet(results) ? "Solo (hold to others' dry silent; room and echo ring on)" : "Solo (hold to others silent)",
+    results.solo, true, wet(results) ? "hold threshold to dry silent" : "hold threshold to silent");
   return completeStep(row, results.solo?.length ?? 0, SOLO_HOLDS, results.soloRefused ?? 0, "holds");
 }
 

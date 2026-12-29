@@ -63,6 +63,22 @@ describe("phone gate verdicts", () => {
       .toBe("p50 70 ms · p95 120 ms · max 120 ms over 4; 8 of 8 taps measured");
   });
 
+  it("says mute and solo time the dry sound only when the room or echo rings on (BJS-596)", () => {
+    const dry = base({ mute: [62, 80, 120, 70], unmute, solo: [40, 60, 80] });
+    expect(row(dry, "mute")).toMatchObject({ label: "Mute (tap to silent)", verdict: "pass" });
+    expect(row(dry, "mute").mark).toBe("< 150 ms tap to silent, all 8 taps measured");
+    expect(row(dry, "solo").label).toBe("Solo (hold to others silent)");
+    for (const sends of [{ room: 1, delay: 0 }, { room: 0, delay: .5 }]) {
+      const wet = base({ mute: [62, 80, 120, 70], unmute, solo: [40, 60, 80], sends });
+      expect(row(wet, "mute")).toMatchObject({ label: "Mute (tap to dry silent; room and echo ring on)", verdict: "pass" });
+      expect(row(wet, "mute").mark).toBe("< 150 ms tap to dry silent, all 8 taps measured");
+      expect(row(wet, "solo")).toMatchObject({ label: "Solo (hold to others' dry silent; room and echo ring on)",
+        mark: "< 150 ms hold threshold to dry silent, all 3 holds measured" });
+      expect(formatGateSummary(wet)).not.toMatch(/tap to silent|others silent/);
+    }
+    expect(row(base({ mute: [62], unmute, sends: { room: 0, delay: 0 } }), "mute").label).toBe("Mute (tap to silent)");
+  });
+
   it("grades render cost against the quantum budget only with a sub-millisecond clock", () => {
     expect(row(base({ renderCost: cost(Array(1000).fill(.6)) }), "render-cost").verdict).toBe("pass");
     // One quantum past 2.67 ms at 48 kHz fails the maximum.

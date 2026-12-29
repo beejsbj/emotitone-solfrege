@@ -292,6 +292,22 @@ export function mergePhraseStates(
   // tab opens a fresh take.
   const takeAt = book.phrases.findIndex((phrase) => phrase.id === book.takeId);
   const take = book.phrases[takeAt];
+  // An untouched fork is normally disposable on navigation. Once another
+  // tab adds or removes notes, the merged copy is no longer just its source.
+  // Keep this tab's ownership and clocks, never the other tab's recorder.
+  const { origin, edited, liveNoteIds } = mine.recorder;
+  if (take && (!edited || !liveNoteIds?.length) && (origin === "kept" || origin === "library")) {
+    const local = mine.phrases.find(phrase => phrase.id === take.id);
+    if (local && local.notes !== take.notes) {
+      const ids = new Set(local.notes.map(note => note.id));
+      if (local.notes.length !== take.notes.length || take.notes.some(note => !ids.has(note.id))) {
+        // Remote Undo can shorten the loaded material again. The local
+        // live session, if any, still owns its own base duration.
+        book.recorder = { ...mine.recorder, edited: true,
+          ...(!liveNoteIds?.length && { baseDuration: take.duration }) };
+      }
+    }
+  }
   if (take && take.shelf !== "take" && take.shelf !== "kept") {
     book.phrases[takeAt] = { ...take, shelf: "take" };
   }

@@ -397,6 +397,22 @@ describe("phrase book: controls", () => {
     expect(findPhrase(book, keptId)!.notes.map((note) => note.articulation?.release)).toEqual([0.03, 0.03, 0.03]);
   });
 
+  it("keeps additions when recovered recorder ownership no longer protects a stale snapshot", () => {
+    play([0, 1, 2]);
+    const kept = keepTake(book, clock, C_MAJOR, newId)!;
+    openPhrase(book, kept, [], clock, newId);
+    const live: PhraseContext = { ...C_MAJOR, instrument: "kalimba" };
+    followControls(book, held, live);
+    const note = press(3, live);
+    releaseNote(book, held, note, clock + 100, {}, newId);
+    const ids = getTake(book).notes.map(note => note.id);
+    expect(ids).toHaveLength(4);
+    expect(getTake(book).modeBase?.notes).toHaveLength(3);
+    book.recorder.liveNoteIds = [];
+    expect(followControls(book, held, C_MAJOR)).toBe(true);
+    expect(getTake(book).notes.map(note => note.id)).toEqual(ids);
+  });
+
   it("a take being played into keeps its context", () => {
     play([0, 1]);
     expect(followControls(book, held, { ...C_MAJOR, key: "D" })).toBe(false);

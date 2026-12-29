@@ -1,7 +1,7 @@
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  closeTake, createPhraseBook, deletePhrase, followControls, getTake, keepTake, phraseFromPattern, pressNote, releaseNote,
+  closeTake, createPhraseBook, deletePhrase, followControls, getTake, keepTake, openPhrase, phraseFromPattern, pressNote, releaseNote, undoLastNote,
 } from "@/domain/phraseBook";
 import { defaultPatterns } from "@/data/patterns";
 import { createLooper, join, renameLoop, replaceLoopMember, saveLoop, setOffset } from "@/domain/looper";
@@ -164,6 +164,106 @@ describe("two tabs, one shelf", () => {
     }
     expect(setItem.mock.calls.filter(([key]) => key === "phrases")).toHaveLength(0);
     expect(ids(stored())).toEqual(expect.arrayContaining(["a1", "b1"]));
+  });
+
+  it.each([false, true])("retains another tab's edit on a shared Kept copy (remapped=%s)", (remap) => {
+    const a = openTab();
+    const held = new Map();
+    const play = (noteId: string, wallTime: number, live = context) => {
+      pressNote(a.state.book, held, {
+        noteId, wallTime, context: live, note: live.key === "D" ? "D4" : "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
+      });
+      releaseNote(a.state.book, held, noteId, wallTime + 100);
+    };
+    for (let i = 0; i < 3; i++) play("source-" + i, NOW + i * 200);
+    const source = keepTake(a.state.book, NOW + 600, context)!;
+    const copy = openPhrase(a.state.book, source, [], NOW + 700)!;
+    const live: PhraseContext = remap ? { ...context, key: "D" } : context;
+    if (remap) expect(followControls(a.state.book, held, live)).toBe(true);
+    a.save();
+    const b = openTab();
+    expect(b.state.book.takeId).toBe(copy.id);
+    expect(b.state.book.recorder.edited).toBe(false);
+    play("added", NOW + 800, live);
+    a.save();
+    b.hear();
+    expect(getTake(b.state.book).notes).toHaveLength(4);
+    expect(b.state.book.recorder).toMatchObject({
+      edited: true, liveNoteIds: [], wallOrigin: null, lastReleaseWall: null,
+      baseDuration: getTake(b.state.book).duration,
+    });
+    if (remap) {
+      const before = getTake(b.state.book).notes.map(note => note.id);
+      expect(followControls(b.state.book, new Map(), context)).toBe(true);
+      expect(getTake(b.state.book).notes.map(note => note.id)).toEqual(before);
+    }
+    closeTake(b.state.book, NOW + 1000, context, undefined, undefined, "navigate");
+    b.save();
+    expect(find(stored(), source)?.notes).toHaveLength(3);
+    expect(find(stored(), copy.id)?.shelf).toBe("recent");
+    expect(find(openTab().state, copy.id)?.notes).toHaveLength(4);
+  });
+
+  it("keeps the original pitch after another tab undoes a different remapped note", () => {
+    const a = openTab();
+    const held = new Map();
+    for (let i = 0; i < 3; i++) {
+      const noteId = "source-" + i;
+      pressNote(a.state.book, held, {
+        noteId, wallTime: NOW + i * 200, context, note: "F4", scaleDegree: 4, scaleIndex: 3, octave: 4,
+      });
+      releaseNote(a.state.book, held, noteId, NOW + i * 200 + 100);
+    }
+    const source = keepTake(a.state.book, NOW + 600, context)!;
+    openPhrase(a.state.book, source, [], NOW + 700);
+    expect(followControls(a.state.book, held, { ...context, mode: "major pentatonic" })).toBe(true);
+    a.save();
+    const b = openTab();
+    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["E4", "E4", "E4"]);
+    const live = getTake(a.state.book).context;
+    const before = getTake(b.state.book).duration;
+    pressNote(a.state.book, held, {
+      noteId: "extra", wallTime: NOW + 800, context: live, note: "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
+    });
+    releaseNote(a.state.book, held, "extra", NOW + 900);
+    a.save();
+    b.hear();
+    expect(b.state.book.recorder.baseDuration).toBeGreaterThan(before);
+    expect(undoLastNote(a.state.book)).toBeTruthy();
+    a.save();
+    b.hear();
+    expect(b.state.book.recorder.baseDuration).toBe(before);
+    expect(undoLastNote(a.state.book)).toBeTruthy();
+    a.save();
+    b.hear();
+    expect(b.state.book.recorder.edited).toBe(true);
+    expect(b.state.book.recorder.baseDuration).toBeLessThan(before);
+    expect(followControls(b.state.book, new Map(), context)).toBe(true);
+    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["F4", "F4"]);
+    b.save();
+    expect(getTake(openTab().state.book).notes.map(note => note.note)).toEqual(["F4", "F4"]);
+  });
+
+  it("still discards an unplayed shared copy after a control-only remap", () => {
+    const a = openTab();
+    const held = new Map();
+    pressNote(a.state.book, held, {
+      noteId: "only", wallTime: NOW, context, note: "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
+    });
+    releaseNote(a.state.book, held, "only", NOW + 100);
+    const source = keepTake(a.state.book, NOW + 200, context)!;
+    const copy = openPhrase(a.state.book, source, [], NOW + 300)!;
+    a.save();
+    const b = openTab();
+    expect(followControls(a.state.book, held, { ...context, key: "D" })).toBe(true);
+    a.save();
+    b.hear();
+    expect(getTake(b.state.book).context.key).toBe("D");
+    expect(b.state.book.recorder.edited).toBe(false);
+    closeTake(b.state.book, NOW + 400, context, undefined, undefined, "navigate");
+    b.save();
+    expect(find(stored(), copy.id)).toBeUndefined();
+    expect(find(stored(), source)?.notes).toHaveLength(1);
   });
 
   it("keeps each tab's own open take and recorder through a merge", () => {

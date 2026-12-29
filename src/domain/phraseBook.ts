@@ -816,6 +816,14 @@ export function followControls(
     || !isSameShape(context.shape, live.shape);
   if (!changed) return false;
 
+  // The snapshot may predate notes recovered from storage or merged from
+  // another desk. Undo filters the snapshot, so keep a matching original.
+  if (take.modeBase) {
+    const ids = new Set(take.notes.map(note => note.id));
+    if (take.modeBase.notes.length !== ids.size || take.modeBase.notes.some(note => !ids.has(note.id))) {
+      delete take.modeBase;
+    }
+  }
   // Capture once, before any watcher result can become the next input. This
   // optional snapshot uses the existing phrase/note shape and survives reloads.
   const base = take.modeBase ??= {

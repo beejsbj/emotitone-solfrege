@@ -194,7 +194,8 @@ describe("two tabs, one shelf", () => {
     });
     if (remap) {
       const before = getTake(b.state.book).notes.map(note => note.id);
-      expect(followControls(b.state.book, new Map(), context)).toBe(true);
+      expect(followControls(b.state.book, new Map(), context)).toBe(false);
+      expect(getTake(b.state.book).context.key).toBe("D");
       expect(getTake(b.state.book).notes.map(note => note.id)).toEqual(before);
     }
     closeTake(b.state.book, NOW + 1000, context, undefined, undefined, "navigate");
@@ -229,6 +230,11 @@ describe("two tabs, one shelf", () => {
     a.save();
     b.hear();
     expect(b.state.book.recorder.baseDuration).toBeGreaterThan(before);
+    // The next control change must preserve both the added note and the
+    // original F4s. Capturing the current E4s again would be irreversible.
+    expect(followControls(b.state.book, new Map(), context)).toBe(false);
+    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["E4", "E4", "E4", "C4"]);
+    expect(getTake(b.state.book).modeBase?.notes.map(note => note.note)).toEqual(["F4", "F4", "F4"]);
     expect(undoLastNote(a.state.book)).toBeTruthy();
     a.save();
     b.hear();

@@ -409,8 +409,12 @@ describe("phrase book: controls", () => {
     expect(ids).toHaveLength(4);
     expect(getTake(book).modeBase?.notes).toHaveLength(3);
     book.recorder.liveNoteIds = [];
-    expect(followControls(book, held, C_MAJOR)).toBe(true);
+    expect(followControls(book, held, C_MAJOR)).toBe(false);
+    expect(getTake(book).context.instrument).toBe("kalimba");
     expect(getTake(book).notes.map(note => note.id)).toEqual(ids);
+    expect(undoLastNote(book)?.id).toBe(ids[3]);
+    expect(followControls(book, held, C_MAJOR)).toBe(true);
+    expect(getTake(book).notes.map(note => note.id)).toEqual(ids.slice(0, 3));
   });
 
   it("a take being played into keeps its context", () => {

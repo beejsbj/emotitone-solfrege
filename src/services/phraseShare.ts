@@ -97,8 +97,9 @@ function wireNote(note: PatternNote, start: number): WireNote {
   const wire: WireNote = {
     n: note.note,
     o: note.octave,
-    t: round(note.pressTime - start),
-    l: round(Math.max(0, note.duration ?? note.releaseTime - note.pressTime)),
+    // Rounding either side of a gate can invent or erase trailing silence.
+    t: note.pressTime - start,
+    l: Math.max(0, note.duration ?? note.releaseTime - note.pressTime),
     d: note.scaleDegree,
     i: note.scaleIndex,
   };
@@ -364,17 +365,25 @@ export function readSharedPhrase(
   if (!shape) return null;
   if (!Array.isArray(raw.n) || !raw.n.length || raw.n.length > PHRASE_SHARE_LIMITS.notes) return null;
 
+  const { bpm, octave, durationMs, nameLength } = PHRASE_SHARE_LIMITS;
+  const duration = clamp(raw.d, 0, durationMs);
   const notes: PatternNote[] = [];
   const context = { tonic: raw.k as ChromaticNote, mode: raw.m as MusicalMode };
   for (let index = 0; index < raw.n.length; index += 1) {
     const note = readNote(raw.n[index], context, newId, index);
     if (!note) return null;
+    // Adding two decimal times can miss their shared endpoint by one
+    // floating-point step. Only reconcile that noise, never a real rest.
+    if (note.releaseTime !== duration && note.pressTime <= duration
+      && Math.abs(note.releaseTime - duration) <= Number.EPSILON * duration) {
+      note.releaseTime = duration;
+      note.duration = duration - note.pressTime;
+    }
     notes.push(note);
   }
   notes.sort((left, right) => left.pressTime - right.pressTime);
   const sounding = Math.max(...notes.map((note) => note.releaseTime));
 
-  const { bpm, octave, durationMs, nameLength } = PHRASE_SHARE_LIMITS;
   const shared: SharedPhrase = {
     notes,
     context: {
@@ -386,7 +395,7 @@ export function readSharedPhrase(
       shape,
       octave: Math.round(clamp(raw.o, octave.min, octave.max)),
     },
-    duration: Math.max(sounding, clamp(raw.d, 0, durationMs)),
+    duration: Math.max(sounding, duration),
   };
   if (typeof raw.name === "string" && raw.name.trim()) {
     shared.name = raw.name.trim().slice(0, nameLength);

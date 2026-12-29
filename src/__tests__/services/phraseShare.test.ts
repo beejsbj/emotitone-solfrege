@@ -130,6 +130,32 @@ describe("phrase links", () => {
     expect(phraseLengthBars(getTake(book))).toBe(7);
   });
 
+  it.each([
+    { origin: 0, onset: 0, length: 2100.25, end: 2100.25, duration: 2100.25, bars: 1 },
+    { origin: START, onset: 100.125, length: 2000.125, end: 2100.25, duration: 2100.25, bars: 1 },
+    // The binary sum of these decimal times falls just short of 2100.3.
+    { origin: 0, onset: 50.06, length: 2050.24, end: 2100.3, duration: 2100.3, bars: 1 },
+    { origin: 0, onset: 0, length: 2100, end: 2100, duration: 2100.25, bars: 2 },
+  ])("keeps the gate from $onset to $end ms in a $duration ms loop of $bars bar(s)", async ({
+    origin, onset, length, end, duration, bars,
+  }) => {
+    const notes = onset ? [note("C4", origin, 1)] : [];
+    notes.push(note("C4", origin + onset, length, { releaseTime: origin + end }));
+    const source: SharedPhrase = {
+      context: { key: "C", mode: "major", bpm: 120, octave: 4, instrument: "sine", shape: NEUTRAL_SHAPE },
+      notes,
+      duration,
+    };
+    const received = await decodePhraseShare(await encodePhraseShare(source));
+    expect(received?.duration).toBe(duration);
+    const gate = { pressTime: onset, duration: end - onset, releaseTime: end };
+    expect(received?.notes.at(-1)).toMatchObject(gate);
+    const book = createPhraseBook(source.context, 0);
+    receivePhrase(book, received!, 1);
+    expect(getTake(book).notes.at(-1)).toMatchObject(gate);
+    expect(phraseLengthBars(getTake(book))).toBe(bars);
+  });
+
   it("keeps an ordinary phrase short enough to paste into a message", async () => {
     const sixteen: SharedPhrase = {
       ...phrase,

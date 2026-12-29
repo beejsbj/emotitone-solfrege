@@ -12,12 +12,16 @@ export function formatKnobDisplayValue(value: string | number): string {
 
   const match = formatted.match(NUMERIC_DISPLAY);
 
-  if (!match) return formatted;
+  // Leave the formatter's spelling alone unless it exceeds the two-place cap.
+  if (!match || !/\.\d{3}/.test(match[2])) return formatted;
 
   const numericValue = Number(match[2]);
   if (!Number.isFinite(numericValue)) return formatted;
 
   const explicitPlus = match[2].startsWith("+") ? "+" : "";
-  const roundedValue = Number(numericValue.toFixed(2)).toString();
+  // Fixed-width output can include padding. A raw decimal such as
+  // 0.30000000000000004 should still read as 0.3.
+  const capped = numericValue.toFixed(2);
+  const roundedValue = match[2].endsWith("0") ? capped : Number(capped).toString();
   return `${match[1]}${explicitPlus}${roundedValue}${match[3]}`;
 }

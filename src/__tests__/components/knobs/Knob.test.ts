@@ -93,6 +93,25 @@ describe("Knob public interface", () => {
     expect(document.querySelector(".knob-readout")).toBeNull();
   });
 
+  it.each([
+    [3, 1, "", "3.0"],
+    [2, 1, "k", "2.0"],
+    [1, 2, "s", "1.00"],
+    [1.2, 2, "s", "1.20"],
+    [4, 3, "s", "4.00"],
+  ] as const)('shows %s formatted to %i places with unit "%s" on the face and follower', async (value, places, unit, expected) => {
+    const wrapper = render({
+      modelValue: value,
+      type: "range",
+      formatValue: (v: number) => v.toFixed(places) + unit,
+    });
+    expect(wrapper.get(".knob-range-value__number").text()).toBe(expected);
+    if (unit) expect(wrapper.get(".knob-range-value__unit").text()).toBe(unit);
+    await wrapper.trigger("mousedown", { clientX: 150, clientY: 300 });
+    expect(document.querySelector(".knob-readout .readout__lit")?.textContent).toBe(expected + unit);
+    await documentEvent("mouseup", new MouseEvent("mouseup"));
+  });
+
   it("caps displayed numeric precision at two places without changing formatter semantics", async () => {
     expect(formatKnobDisplayValue("0.30000000000000004s")).toBe("0.3s");
     expect(formatKnobDisplayValue(1.236)).toBe("1.24");

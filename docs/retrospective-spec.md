@@ -294,7 +294,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 39. As a learner, I want the Joystick to offer the key's own diatonic sevenths (G7 and Bø7 in C major), so that I hear the key's harmony before borrowed colour.
 40. (Proposed, Burooj's taste.) As a learner, I want chords labelled with Roman numerals beside their names, so that function (I, IV, V) is visible.
 41. As a MIDI pianist, I want notes outside the scale to sound and carry chromatic syllables, so that playing F# in C major isn't silent.
-42. As a hummer, I want an off-key note marked as borrowed, or snapped within a cents tolerance, instead of failing the take, so that humming works with a real voice.
+42. As a hummer, I want each sung pitch rounded to the nearest semitone and marked as borrowed only if that note falls outside the scale, so I can keep the whole take.
 43. As a hummer, I want the live pitch to hold steady near a semitone boundary and ignore octave jumps, so that the Stage doesn't flicker.
 44. As a hummer on a 120 Hz phone, I want pitch stability judged in time, not animation frames, so that behaviour doesn't depend on display rate.
 45. As a player, I want the option to snap a take (hummed or played) to the loop grid with a chosen strength, so that it lines up with the loop.
@@ -771,7 +771,7 @@ This sequencing changes the plan proposed on 2026-10-06 in one place:
 - Design-law lint (#158 when merged): baselines are counted per file and rule and can only shrink; deliberate obfuscation (e.g. assembled import paths) is out of scope for lint.
 - Licence inputs for BJS-496: GSAP's custom licence and the unverified Let's Jazz font licence (finding on BJS-478).
 - Mode remap (#165): the W2 rule gained one constraint. Between same-size scales, a borrowed note stays between the images of its neighbouring degrees, so contour can collapse but never reverse (found in review: C major blues F F E E would otherwise rise in minor blues).
-- Humming (#171): a detected pitch rounds to the nearest semitone and is borrowed only if that pitch class is outside the scale. The ±40-cent snap in S42 can never apply (the nearest semitone is always within 50 cents), and intonation error is not key membership.
+- Humming (#171): a detected pitch rounds to the nearest semitone and is borrowed only if that pitch class is outside the scale. This supersedes the earlier ±40-cent tolerance in S42. For example, C sung 45 cents sharp still rounds to C in C major.
 - PR #67 closed; its three live findings are BJS-514/515/516.
 - Moat 4 reads "a deep sound library" in AGENTS.md/the bible, since Strudel's library is leaving (Decision 3, #151).
 

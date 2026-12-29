@@ -18,6 +18,7 @@ import {
   followControls,
   getTake,
   importPhrases as importBookPhrases,
+  isSameContext,
   isTakeTouched as isBookTakeTouched,
   untouchedCopySource,
   keepPhrase as keepBookPhrase,
@@ -431,10 +432,16 @@ export const usePhrasesStore = defineStore(
     /** Finalized external captures (humming) arrive in Recent; the first opens. */
     function importPhrases(
       candidates: PhraseCandidate[],
-      context: Omit<PhraseContext, "octave">,
+      context: PhraseContext,
     ): string[] {
       const ids = importBookPhrases(book.value, candidates, context, Date.now(), undefined, config);
-      if (ids.length) syncControlsTo(take.value);
+      // Analysis can finish long after the player moved on. The imported
+      // Recent take keeps its captured sound. Only align the keyboard to the
+      // detected register when the controls are still where capture began.
+      const live = liveContext.value;
+      if (ids.length && context.octave === live.octave && isSameContext(context, live)) {
+        keyboardStore.setMainOctave(take.value.context.octave);
+      }
       return ids;
     }
 

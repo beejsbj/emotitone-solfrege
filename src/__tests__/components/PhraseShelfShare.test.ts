@@ -6,6 +6,7 @@ import { dismissSharedPhraseNotice, sharedPhraseNotice } from "@/composables/use
 import SharedPhraseNotice from "@/components/ui/SharedPhraseNotice.vue";
 import PhraseShelf from "@/components/patterns/PhraseShelf.vue";
 import * as phraseShare from "@/services/phraseShare";
+import { reportSaveFailure, reportSaveSuccess, saveFailureNotice } from "@/services/safeStorage";
 import { libraryPhrases, usePhrasesStore } from "@/stores/phrases";
 
 vi.mock("@/services/superdoughAudio", () => ({
@@ -92,6 +93,7 @@ describe("sharing a phrase from the reel", () => {
 
   afterEach(() => {
     dismissSharedPhraseNotice();
+    reportSaveSuccess("share-test");
     usePhrasesStore().removeEventListeners();
     vi.unstubAllGlobals();
   });
@@ -259,6 +261,41 @@ describe("sharing a phrase from the reel", () => {
     await vi.waitFor(() => expect(notice.text()).toContain("Clipboard unavailable"));
     expect(writeText).toHaveBeenCalledTimes(1);
     expect((await linkedPhrase(notice.get("input").element.value))?.name).toBe(library.name);
+    notice.unmount();
+    wrapper.unmount();
+  });
+
+  it.each(["blocked", "pending"])("retires a %s link as soon as a different phone share starts", async (state) => {
+    const denied = new DOMException("blocked", "NotAllowedError");
+    const share = vi.fn().mockRejectedValueOnce(denied).mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    let finishWrite!: () => void;
+    if (state === "blocked") writeText.mockRejectedValueOnce(denied);
+    else writeText.mockReturnValueOnce(new Promise<void>((resolve) => { finishWrite = resolve; }));
+
+    const wrapper = await warmedShelf();
+    const notice = mount(SharedPhraseNotice);
+    await shareButton(wrapper, library.name!).trigger("click");
+    await flushPromises();
+    expect((await linkedPhrase(notice.get("input").element.value))?.name).toBe(library.name);
+    expect(notice.text()).toContain(state === "blocked" ? "Clipboard unavailable" : "Copying link");
+
+    // Open a different take and share before the shelf has prepared its URL.
+    reportSaveFailure("quota", "share-test");
+    const next = usePhrasesStore().receiveSharedPhrase({ ...library, name: "Second phrase" });
+    wrapper.getComponent({ name: "PatternReel" }).vm.$emit("share", next);
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(sharedPhraseNotice.value).toBeNull();
+    expect(saveFailureNotice.value?.kind).toBe("quota");
+    reportSaveSuccess("share-test");
+
+    await vi.waitFor(() => expect(share).toHaveBeenCalledTimes(2));
+    expect((await linkedPhrase(share.mock.calls[1][0].url))?.name).toBe("Second phrase");
+    if (state === "pending") finishWrite();
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(notice.find('[role="status"]').exists()).toBe(false);
+    expect(notice.find("input").exists()).toBe(false);
     notice.unmount();
     wrapper.unmount();
   });

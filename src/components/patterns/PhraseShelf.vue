@@ -50,7 +50,11 @@ import {
   type ReelEntry,
 } from "@/domain/phraseBook";
 import { logNotesToStrudel } from "@/services/StrudelNotation";
-import { announceSharedPhrase, copyPhraseLink } from "@/composables/useSharedPhraseLink";
+import {
+  announceSharedPhrase,
+  copyPhraseLink,
+  dismissSharedPhraseNotice,
+} from "@/composables/useSharedPhraseLink";
 import { phraseShareUrl } from "@/services/phraseShare";
 import { loopLengthMs } from "@/services/recordedTiming";
 import { strudelUrl } from "@/services/strudelLink";
@@ -498,6 +502,9 @@ async function sharePhrase(id: string) {
   const phrase = phrasesStore.findPhrase(id);
   if (!phrase?.notes.length) return;
   const request = ++shareRequest;
+  // Retire the previous URL and any pending clipboard feedback before
+  // compression. A successful native share has no notice to replace them.
+  dismissSharedPhraseNotice();
   linkCopiedId.value = null;
   const title = shareTitle(sharedName(phrase));
   const prepared = preparedLinks.get(id);

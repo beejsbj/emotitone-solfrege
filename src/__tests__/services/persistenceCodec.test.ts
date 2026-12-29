@@ -12,7 +12,7 @@ import {
   restoreBackup,
   type PersistenceCodec,
 } from "@/services/persistenceCodec";
-import { createSafeStorage, hasSaveFailure, resetSaveFailure, saveFailureNotice } from "@/services/safeStorage";
+import { createSafeStorage, dismissSaveFailure, hasSaveFailure, resetSaveFailure, saveFailureNotice } from "@/services/safeStorage";
 
 const DAY = Date.UTC(2026, 9, 10, 12);
 const KEY = "sketch";
@@ -176,6 +176,23 @@ describe("persistence codec", () => {
     expect(backend.writes).toEqual([]);
   });
 
+  it("keeps a dismissed reload warning quiet across blocked autosaves", () => {
+    const { backend, binding } = setup();
+    const future = envelope(3, { takes: ["future"], tempo: 100 });
+    backend.items.set(KEY, future);
+    binding.load();
+    expect(saveFailureNotice.value?.message).toBe("Can't save — reload to update");
+    dismissSaveFailure();
+    vi.spyOn(backend, "getItem").mockImplementation(() => { throw new Error("Read denied"); });
+    for (let i = 0; i < 2; i++) {
+      expect(binding.save(sketchCodec.defaults())).toBe(false);
+      expect(saveFailureNotice.value).toBeNull();
+      expect(hasSaveFailure.value).toBe(true);
+    }
+    expect(backend.items.get(KEY)).toBe(future);
+    expect(backend.writes).toEqual([]);
+  });
+
   it("keeps an unreadable payload: backed up before anything overwrites it, defaults in memory", () => {
     const { backend, binding } = setup();
     backend.items.set(KEY, "{not json");
@@ -299,6 +316,24 @@ describe("persistence codec", () => {
     expect(restore()).toMatchObject({ ok: true, preRestoreBackup: copy });
     expect(backend.items.get(copy)).toBe(current);
     expect(backend.writes).not.toContain(copy);
+    expect(hasSaveFailure.value).toBe(false);
+  });
+
+  it("clears a failed listing after writing a new numbered pre-restore copy", () => {
+    const { backend, storage } = setup();
+    const source = `${KEY}.backup.v0.2026-10-10`;
+    const copy = `${KEY}.backup.pre-restore.2026-10-10.2`;
+    const current = envelope(2, { takes: ["new"], tempo: 100 });
+    backend.items.set(KEY, current);
+    backend.items.set(source, JSON.stringify(["old"]));
+    vi.spyOn(backend, "key").mockImplementationOnce(() => { throw new Error("Listing denied"); });
+    const restore = () => restoreBackup(source, { storage, now: () => DAY });
+    expect(restore().ok).toBe(false);
+    expect(hasSaveFailure.value).toBe(true);
+    expect(backend.items.get(KEY)).toBe(current);
+    expect(restore()).toMatchObject({ ok: true, preRestoreBackup: copy });
+    expect(backend.items.get(copy)).toBe(current);
+    expect(backend.writes).toContain(copy);
     expect(hasSaveFailure.value).toBe(false);
   });
 

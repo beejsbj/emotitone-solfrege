@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_AUDIO_VOICES } from '../voicePolicy'
 import { LiveAudioCore } from './core'
 import type { LiveCommand, LiveResponse, LiveVoiceEvent, PreparedLiveInstrument } from './types'
 import type { TransportMemberTable } from './transport'
@@ -900,6 +901,22 @@ describe('production live audio render core', () => {
       }
       expect(events.filter(event => event.ownerId === 'tail' && event.phase === 'release')).toHaveLength(1)
       expect(core.voiceCount).toBe(reason === 'pressure' ? 64 : 0)
+    }
+  })
+
+  it('plans only the surviving future Repeat notes even for an oversized chord', () => {
+    for (const count of [2, MAX_AUDIO_VOICES + 1]) {
+      const { send, press, render, messages, events } = setup()
+      send({ type: 'configure', config: { style: 'repeat', bpm: 120, rate: 16 } })
+      press('chord', Array.from({ length: count }, (_, index) => 30 + index))
+      render(1)
+      const plan = messages.filter(message => message.type === 'plan').at(-1)!
+      const future = plan.events.filter(event => event.phase === 'attack' && event.at === .125)
+      expect(future).toHaveLength(Math.min(count, MAX_AUDIO_VOICES))
+      render(126)
+      const sounded = events.filter(event => event.phase === 'attack' && event.at === .125)
+      expect(sounded).toHaveLength(Math.min(count, MAX_AUDIO_VOICES))
+      expect(sounded.map(event => event.noteId)).toEqual(future.map(event => event.noteId))
     }
   })
 

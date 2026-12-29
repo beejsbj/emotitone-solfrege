@@ -7,6 +7,7 @@ vi.mock('@/services/livePlayback', () => ({ subscribeLivePlayback: (next: LiveRe
   return vi.fn()
 } }))
 import { createLivePerformance } from '@/services/livePerformance'
+import { MAX_AUDIO_VOICES } from '@/audio/voicePolicy'
 import { LiveAudioCore } from '@/audio/live/core'
 import type { LiveResponse } from '@/audio/live/types'
 
@@ -147,6 +148,76 @@ describe('prepared performance MIDI ownership', () => {
       ['attack', .125], ['release', .225],
     ])
     expect(callbacks.onEvent.mock.calls.map(([next]) => next)).toEqual([attack, release])
+  })
+
+  it.each(['batch', 'separate'])('mirrors only admitted live attacks in a same-frame %s burst', input => {
+    const { callbacks, performance, renderer } = setup()
+    const core = new LiveAudioCore(48000, message => {
+      if (message.type === 'event') listener.onEvent(message.event)
+      else if (message.type === 'plan') listener.onPlan!(message.events)
+    })
+    core.command({ type: 'prepare', requestId: 1, instrument: {
+      kind: 'oscillator', instrumentId: 'piano', waveform: 'sine', gain: .01, attack: 0, decay: 0, sustain: 1, release: .03,
+    } }, 0)
+    const notes = Array.from({ length: MAX_AUDIO_VOICES + 1 }, (_, i) => ({ instrumentId: 'piano', pitch: 30 + i }))
+    if (input === 'batch') core.command({ type: 'press', ownerId: 'hand', notes }, 0)
+    else for (const note of notes) {
+      const ownerId = 'key-' + note.pitch
+      performance.press(ownerId, [note], {}, renderer, { ...config, style: 'together' })
+      core.command({ type: 'press', ownerId, notes: [note] }, 0)
+    }
+    const output = [new Float32Array(128), new Float32Array(128)]
+    core.render(output, 0)
+    const played = callbacks.onEvent.mock.calls.filter(([note]) => note.phase === 'attack').map(([note]) => note.pitch)
+    expect(played).toEqual(notes.slice(1).map(note => note.pitch))
+    expect(output[0].some(sample => sample !== 0)).toBe(true)
+    expect(callbacks.onMirror.mock.calls.map(([note, , phase]) => [note.pitch, phase, note.at]))
+      .toEqual(played.map(pitch => [pitch, 'attack', 0]))
+  })
+
+  function repeatMirror() {
+    const { callbacks, performance, renderer } = setup()
+    const core = new LiveAudioCore(1000, message => {
+      if (message.type === 'event') listener.onEvent(message.event)
+      else if (message.type === 'plan') listener.onPlan!(message.events)
+    })
+    core.command({ type: 'prepare', requestId: 1, instrument: {
+      kind: 'oscillator', instrumentId: 'piano', waveform: 'sine', gain: .01, attack: 0, decay: 0, sustain: 1, release: .03,
+    } }, 0)
+    core.command({ type: 'configure', config }, 0)
+    return { core, callbacks, performance, renderer }
+  }
+
+  it('submits the first admitted Repeat before its next turn even if delivery stalls', () => {
+    const { core, callbacks } = repeatMirror()
+    core.command({ type: 'press', ownerId: 'hand', notes: [{ instrumentId: 'piano', pitch: 60 }] }, 0)
+    core.render([new Float32Array(1)], 0)
+    expect(callbacks.onMirror.mock.calls.map(([note, , phase]) => [note.at, phase])).toEqual([
+      [0, 'attack'], [.1, 'release'], [.125, 'attack'], [.225, 'release'],
+    ])
+  })
+
+  it('keeps announced Repeat survivors when a chord grows on its deadline', () => {
+    const { core, callbacks, performance, renderer } = repeatMirror()
+    const notes = Array.from({ length: MAX_AUDIO_VOICES }, (_, i) => ({ instrumentId: 'piano', pitch: 30 + i }))
+    core.command({ type: 'press', ownerId: 'hand', notes }, 0)
+    core.render([new Float32Array(1)], 0)
+    core.render([new Float32Array(124)], 1)
+    // The 150 ms lookahead has already announced two distinct turns.
+    const displaced = callbacks.onMirror.mock.calls.filter(([note, , phase]) =>
+      phase === 'attack' && note.pitch === 30 && note.at > 0).map(([note]) => note)
+    expect(displaced.map(note => note.at)).toEqual([.125, .25])
+    const added = [{ instrumentId: 'piano', pitch: 30 + MAX_AUDIO_VOICES }]
+    performance.press('added', added, {}, renderer, config)
+    core.command({ type: 'press', ownerId: 'added', notes: added }, 125)
+    core.render([new Float32Array(1)], 125)
+    const attacks = callbacks.onMirror.mock.calls.filter(([note, , phase]) => phase === 'attack' && note.at === .125)
+    expect(attacks).toHaveLength(MAX_AUDIO_VOICES + 1)
+    expect(new Set(attacks.map(([note]) => note.noteId)).size).toBe(attacks.length)
+    expect(callbacks.onMirror.mock.calls.filter(([, , phase]) => phase === 'cancel').map(([note]) => note.noteId))
+      .toEqual(displaced.map(note => note.noteId))
+    expect(callbacks.onEvent.mock.calls.filter(([note]) => note.phase === 'attack' && note.at === .125)
+      .map(([note]) => note.pitch)).toEqual([...notes.slice(1), ...added].map(note => note.pitch))
   })
 
   it('delivers buffered real worklet lifecycle before snapshots retire elapsed plans', () => {

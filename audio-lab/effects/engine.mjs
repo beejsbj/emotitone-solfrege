@@ -56,10 +56,7 @@ async function render(data, shape, realProcessor = false, velocity = undefined) 
   let worklet, chain;
   if (realProcessor) {
     chain = createLiveShapingChain(context, graph.master, () => orbit);
-    let planned;
-    const planReady = new Promise(resolve => { planned = resolve; });
-    worklet = await createLiveWorklet(context, chain.input, { onEvent() {},
-      onPlan(events) { if (events.length) planned(); },
+    worklet = await createLiveWorklet(context, chain.input, { onEvent() {}, onPlan() {},
       onError(error) { throw error; },
     }, chain);
     // prepare() transfers the PCM to the worklet (BJS-488); keep the fixture for the next render.
@@ -67,7 +64,9 @@ async function render(data, shape, realProcessor = false, velocity = undefined) 
     await prepared;
     worklet.effects(shape);
     worklet.press('note', [{ pitch: 69, instrumentId: 'fixture', velocity }]);
-    await planReady;
+    // A due attack is not announced until admission in the first quantum.
+    // The ordered port reply confirms the press arrived before offline render.
+    await worklet.renderCost();
     const buffer = await context.startRendering();
     await prepared;
     worklet.dispose(); chain.dispose(); graph.reset(); graph.master.disconnect();
@@ -168,8 +167,12 @@ async function renderCutVoice(swapAfter) {
   const cutAt = .4;
   const quantum = 128 / RATE;
   const swapAt = Math.ceil((cutAt + swapAfter) / quantum) * quantum;
-  context.suspend(cutAt).then(() => {
+  context.suspend(cutAt).then(async () => {
+    // Offline rendering can outrun the port. As for start, wait for the
+    // processor to acknowledge the stop while the context is suspended.
+    const stopped = answered(3);
     worklet.transport({ type: 'transport-stop', requestId: 3, cut: true });
+    await stopped;
     if (!swapAfter) orbit.cutTails(.01, cutAt);
     return context.resume();
   });

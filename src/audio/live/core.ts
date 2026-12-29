@@ -67,6 +67,8 @@ function polyBlamp(t: number, dt: number) {
     : t > 1 - dt ? (1 + (t - 1) / dt) ** 3 / 3 : 0
 }
 interface PlannedNote extends LiveInputNote {
+  /** Already in an earlier scheduling snapshot. */
+  announced?: boolean
   noteId: string
   ownerId: string
   owners: Set<string>
@@ -677,9 +679,25 @@ export class LiveAudioCore {
     if (!this.planDirty) return
     this.planDirty = false
     const events: LiveVoiceEvent[] = []
-    for (const pulse of this.pulses) for (const note of pulse.notes) {
-      events.push(this.event(note, 'attack', pulse.frame, pulse.style))
-      if (pulse.duration !== undefined) events.push(this.event(note, 'release', pulse.frame + pulse.duration, pulse.style))
+    // Further commands can steal a due voice before its first frame.
+    // Let admission publish the onset first, then announce its release and
+    // subsequent turns in time order. Keep existing deadlines in the
+    // snapshot so a refresh does not cancel and re-submit surviving notes.
+    const awaitingAdmission = this.pulses.some(pulse =>
+      pulse.frame <= frame && pulse.notes.some(note => !note.announced))
+    for (const pulse of this.pulses) {
+      // Live admission steals the oldest voice first within a single chord.
+      // Only oversized lookahead pulses need an extra playability check.
+      const notes = pulse.notes.length <= MAX_AUDIO_VOICES ? pulse.notes : pulse.notes.filter(note => {
+        const instrument = this.instrument(note.instrumentId)
+        return instrument && (instrument.kind !== 'sample-bank' || this.zone(instrument, note.pitch)?.channels[0]?.length)
+      }).slice(-MAX_AUDIO_VOICES)
+      for (const note of notes) {
+        if (awaitingAdmission && !note.announced) continue
+        note.announced = true
+        events.push(this.event(note, 'attack', pulse.frame, pulse.style))
+        if (pulse.duration !== undefined) events.push(this.event(note, 'release', pulse.frame + pulse.duration, pulse.style))
+      }
     }
     for (const voice of this.voices) if (!voice.transport && !voice.released && Number.isFinite(voice.end) && voice.end >= frame) {
       events.push(this.event(voice, 'release', voice.end, voice.style))

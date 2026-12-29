@@ -510,7 +510,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 
 - **Tabs** gets roving-tabindex keyboard handling (arrows, Home, End), ported from lab #102. The test that asserts the broken state is rewritten to assert keyboard reachability.
 - **Range Knobs** get slider semantics: role, tabindex, value now/min/max/text, arrows and Page keys, and Home/End. Option Knobs keep theirs. The Readout stays decorative; the value is announced through aria-valuetext on the control.
-- **Note label colour** is chosen from the fill's OKLCH lightness via the Music Color authority (ink below a threshold, ivory above), not from whether the note is an accidental.
+- **Note label colour** is chosen from the fill's OKLCH lightness via the Music Color authority (Ivory on darker fills below the threshold, Ink on lighter fills at or above it), not from whether the note is an accidental.
 - **Contrast floor:** text that is inactive but enabled moves to the 4.5:1 token. LED and crown marks meet 3:1 against their surround. Focus rings use a dual ring (inner Ink, outer Ivory) that reaches 3:1 on every cap material.
 - **Touch size:** a hit-size token (44px) is applied as an invisible hit area on Buttons and other small controls, separate from the visual size. Play/Stop keeps the invariant hit box while its face scales. A compact/comfortable setting changes visual density but never goes below the hit minimum.
 - **Inputs** use at least 16px text on iOS, and banners use readable sizes and tokens.
@@ -566,7 +566,7 @@ Burooj signs off once on the codec design and on the backup-and-restore rule. Af
   - Note ingestion has one path (the timeline), replacing the mix of events and polling.
   - Specimens drive the same builder without a second app.
   - This is the largest refactor in the spec. It lands after W2 and W4.
-- **Colour plumbing.** The Music Color authority returns numeric colour to renderers. Colours are memoised per (degree, octave, phase bucket). The one-pixel colour readback and the string alpha edits are removed.
+- **Colour plumbing.** The Music Color authority returns numeric colour to renderers. Cache a sampled colour by its input kind, pitch or degree, octave and phase bucket. Scope entries to the tonic, ordered scale intervals, mapping, off-scale policy and full colour recipe, including lightness and chroma. A configuration revision can stand in for those inputs if it changes with every one of them. Keep independent providers isolated and include any surface adjustments applied before caching. The one-pixel colour readback and the string alpha edits are removed.
 - **The complementary accent** is removed from the colour authority and its types. Open #136 is the place for it.
 - **Dead Stage code is deleted:** the legacy body fallback, the circle-of-fifths placement overwritten after every attack, and the migration inside the render loop. That migration moves to the store's codec.
 - **Config is regrouped into Learn and Look.**

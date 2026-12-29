@@ -157,6 +157,10 @@ export function createLivePerformance<T>(callbacks: {
       if (currentOwners.get(owner.ownerId) === rendererOwnerId) currentOwners.delete(owner.ownerId)
       for (const [id, event] of mirrored) if (event.ownerId === rendererOwnerId) mirrored.delete(id)
     },
+    onRendererReset() {
+      // A context replacement can retire the renderer without an error.
+      if (owners.size) close()
+    },
     onError(error) { close(); callbacks.onError(error) },
     onLoadError(instrumentId, reason) { callbacks.onLoadError?.(instrumentId, reason) },
   })

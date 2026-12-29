@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => {
     }),
     attackNoteWithOctave: vi.fn(async () => "melody-note"),
     attackExactPitch: vi.fn(async (pitch: string) => `exact-${pitch}`),
+    onVoiceInvalidated: () => () => undefined,
     releaseNote: vi.fn(),
     setNotePitchBend: vi.fn(),
     setNoteGain: vi.fn(),

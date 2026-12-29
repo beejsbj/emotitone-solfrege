@@ -31,12 +31,17 @@ const mockInstrumentStore = reactive({
   isInteractionLocked: false,
 });
 
+let invalidateVoice: (id: string) => void;
 const mockMusicStore = reactive({
   currentScale: reactive({ degreeCount: 12 }),
   currentKey: "C",
   currentMode: "major" as string,
   attackNoteWithOctave: vi.fn().mockResolvedValue("mock-note-id"),
   attackExactPitch: vi.fn().mockResolvedValue("mock-chord-note-id"),
+  onVoiceInvalidated: (listener: (id: string) => void) => {
+    invalidateVoice = listener;
+    return () => { invalidateVoice = () => {}; };
+  },
   releaseNote: vi.fn(),
 });
 
@@ -330,6 +335,20 @@ describe("useKeyboardControls", () => {
     expect(mockKeyboardDrawerStore.addTouch).not.toHaveBeenCalled();
 
     controls.cleanupKeyboardListeners();
+  });
+
+  it("ignores key repeat after renderer loss until a fresh keydown", async () => {
+    const controls = mountControls(ref(4));
+    const key = { code: "KeyQ", key: "q" };
+    mockMusicStore.attackNoteWithOctave.mockResolvedValueOnce("lost");
+    await controls.handleKeyDown(new KeyboardEvent("keydown", key));
+    invalidateVoice("lost");
+    expect(mockKeyboardDrawerStore.removeTouch).toHaveBeenCalledWith("keyboard:KeyQ");
+    await controls.handleKeyDown(new KeyboardEvent("keydown", { ...key, repeat: true }));
+    expect(mockMusicStore.attackNoteWithOctave).toHaveBeenCalledOnce();
+    await controls.handleKeyDown(new KeyboardEvent("keydown", key));
+    expect(mockMusicStore.attackNoteWithOctave).toHaveBeenCalledTimes(2);
+    controls.handleKeyUp(new KeyboardEvent("keyup", key));
   });
 
   it("requires keyup before a modified shortcut key can attack", async () => {

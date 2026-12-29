@@ -52,6 +52,7 @@ export const usePerformerStore = defineStore("performer", () => {
     clearTimer: (handle) => window.clearTimeout(handle as number),
   });
 
+  const stopInvalidation = musicStore.onVoiceInvalidated(performer.invalidateVoice);
   watch(() => instrumentStore.isInteractionLocked, (locked) => {
     if (locked) performer.releaseAllFor(undefined, "locked");
   }, { flush: "sync" });
@@ -73,6 +74,7 @@ export const usePerformerStore = defineStore("performer", () => {
     window.removeEventListener("blur", onBlur);
     window.removeEventListener("pagehide", onPageHide);
     document.removeEventListener("visibilitychange", onVisibilityChange);
+    stopInvalidation();
     performer.dispose();
   });
 

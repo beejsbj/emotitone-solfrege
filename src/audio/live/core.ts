@@ -67,8 +67,8 @@ function polyBlamp(t: number, dt: number) {
     : t > 1 - dt ? (1 + (t - 1) / dt) ** 3 / 3 : 0
 }
 interface PlannedNote extends LiveInputNote {
-  /** Included in the most recent scheduling snapshot. */
-  announced?: boolean
+  /** Attack included in the most recent scheduling snapshot, if any. */
+  announced?: LiveVoiceEvent
   noteId: string
   ownerId: string
   owners: Set<string>
@@ -683,8 +683,15 @@ export class LiveAudioCore {
     // Let admission publish the onset first, then announce its release and
     // subsequent turns in time order. Keep existing deadlines in the
     // snapshot so a refresh does not cancel and re-submit surviving notes.
-    const awaitingAdmission = this.pulses.some(pulse =>
-      pulse.frame <= frame && pulse.notes.some(note => !note.announced))
+    let awaitingAdmission = false
+    for (const pulse of this.pulses) for (const note of pulse.notes) {
+      // A shared pitch keeps its note ID across a handoff, but a new
+      // owner, velocity or grid time is a fresh MIDI submission.
+      const prior = note.announced
+      if (prior && (prior.ownerId !== note.ownerId || prior.velocity !== note.velocity
+        || prior.at !== Math.ceil(pulse.frame) / this.sampleRate)) note.announced = undefined
+      if (pulse.frame <= frame && !note.announced) awaitingAdmission = true
+    }
     for (const pulse of this.pulses) {
       // Live admission steals the oldest voice first within a single chord.
       // Only oversized lookahead pulses need an extra playability check.
@@ -695,12 +702,12 @@ export class LiveAudioCore {
       // Losing a spot cancels its receipt. If it returns on the deadline
       // it needs admission again, just like a new note.
       if (notes !== pulse.notes) for (const note of pulse.notes) {
-        if (note.announced && !notes.includes(note)) note.announced = false
+        if (note.announced && !notes.includes(note)) note.announced = undefined
       }
       for (const note of notes) {
         if (awaitingAdmission && !note.announced) continue
-        note.announced = true
-        events.push(this.event(note, 'attack', pulse.frame, pulse.style))
+        note.announced ??= this.event(note, 'attack', pulse.frame, pulse.style)
+        events.push(note.announced)
         if (pulse.duration !== undefined) events.push(this.event(note, 'release', pulse.frame + pulse.duration, pulse.style))
       }
     }

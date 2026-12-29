@@ -245,6 +245,39 @@ describe('prepared performance MIDI ownership', () => {
     expect(submissions()).toEqual(['attack', 'release', 'cancel'])
   })
 
+  it.each(['displaced', 'surviving'])('waits for admission on a %s Repeat owner handoff at the deadline', outcome => {
+    const { core, callbacks, performance, renderer } = repeatMirror()
+    const press = (ownerId: string, pitches: number[], frame: number) => {
+      const notes = pitches.map(pitch => ({ instrumentId: 'piano', pitch }))
+      if (ownerId !== 'hand') performance.press(ownerId, notes, {}, renderer, config)
+      core.command({ type: 'press', ownerId, notes }, frame)
+    }
+    press('hand', [30], 0)
+    press('chord', Array.from({ length: MAX_AUDIO_VOICES - 1 }, (_, i) => i + 31), 0)
+    press('second', [30], 0)
+    core.render([new Float32Array(1)], 0)
+    core.render([new Float32Array(124)], 1)
+    const prior = callbacks.onMirror.mock.calls.find(([note, , phase]) =>
+      phase === 'attack' && note.pitch === 30 && note.at === .125)![0]
+    const submissions = () => callbacks.onMirror.mock.calls.filter(([note]) => note.noteId === prior.noteId)
+      .map(([note, , phase]) => [note.ownerId, phase])
+    const original = [['hand', 'attack'], ['hand', 'release'], ['hand', 'cancel']]
+    performance.release('hand')
+    core.command({ type: 'release', ownerId: 'hand' }, 125)
+    if (outcome === 'displaced') press('extra', [30 + MAX_AUDIO_VOICES], 125)
+    expect(submissions()).toEqual(original)
+    core.render([new Float32Array(1)], 125)
+    const played = callbacks.onEvent.mock.calls.filter(([note]) => note.phase === 'attack' && note.at === .125)
+    expect(played).toHaveLength(MAX_AUDIO_VOICES)
+    if (outcome === 'displaced') {
+      expect(played.some(([note]) => note.pitch === 30)).toBe(false)
+      expect(submissions()).toEqual(original)
+    } else {
+      expect(played[0][0]).toMatchObject({ ownerId: 'second', noteId: prior.noteId, pitch: 30 })
+      expect(submissions()).toEqual([...original, ['second', 'attack'], ['second', 'release']])
+    }
+  })
+
   it('delivers buffered real worklet lifecycle before snapshots retire elapsed plans', () => {
     const { callbacks } = setup()
     const messages: LiveResponse[] = []

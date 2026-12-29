@@ -19,6 +19,7 @@ import { useHarmonyAlterationStore } from "@/stores/harmonyAlteration";
 import { buildHarmony } from "@/domain/harmony";
 import { CHORD_ROW_KEYS, NOTE_ROWS } from "@/utils/qwertyLayout";
 import { useMusicStore } from "@/stores/music";
+import { usePhrasesStore } from "@/stores/phrases";
 import { useKeyboardDrawerStore } from "@/stores/keyboardDrawer";
 import { useInstrumentStore } from "@/stores/instrument";
 import { useVisualConfigStore } from "@/stores/visualConfig";
@@ -121,6 +122,11 @@ function addInput(id: string, name: string) {
   inputs.push(input);
   access.inputs.set(id, input);
   return input;
+}
+
+function disconnectInput(input: FakeInput) {
+  input.state = "disconnected";
+  access.onstatechange!({ port: { type: "input", id: input.id, state: input.state } });
 }
 
 beforeEach(() => {
@@ -504,6 +510,56 @@ describe("one performer: W3 releases and ownership", () => {
     expect(attackedIds()).toHaveLength(3);
   });
 
+  it.each(["pending", "resolved"])("cancels a submitted strum on MIDI disconnect with the voice id %s", async (state) => {
+    const keys = addInput("keys", "MIDI keyboard");
+    await mountMidi();
+    const music = useMusicStore();
+    const phrases = usePhrasesStore();
+    const keyboard = useKeyboardDrawerStore();
+    const activate = vi.spyOn(keyboard, "activateVisualNote");
+    const submit = vi.spyOn(seat.renderer!, "press");
+    music.setPlayStyle("strum-up");
+    midi(keys, 0x90, 60);
+    // Submission is synchronous. The voice group learns the id in a microtask.
+    expect(submit).toHaveBeenCalledOnce();
+    if (state === "resolved") await vi.advanceTimersByTimeAsync(0);
+    expect(attackedIds()).toEqual([]);
+    disconnectInput(keys);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const pcm = live.render(500);
+    expect(Math.max(...pcm.map(Math.abs))).toBe(0);
+    expect(events("note-played")).toEqual([]);
+    expect(phrases.takeNotes).toEqual([]);
+    expect(activate).not.toHaveBeenCalled();
+    expect(touches()).toEqual([]);
+    expect(usePerformerStore().owners()).toEqual([]);
+    expect(music.activeNotes.size).toBe(0);
+    expect(live.core.voiceCount).toBe(0);
+  });
+
+  it("keeps another MIDI port's pending strum and plays its short tap once", async () => {
+    const left = addInput("left", "MIDI keyboard");
+    const right = addInput("right", "MIDI pads");
+    await mountMidi();
+    useMusicStore().setPlayStyle("strum-up");
+    const phrases = usePhrasesStore();
+    midi(left, 0x90, 60);
+    midi(right, 0x90, 62);
+    await vi.advanceTimersByTimeAsync(0);
+    disconnectInput(left);
+    expect(touches()).toEqual(["midi:right:1:62"]);
+    midi(right, 0x80, 62);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(Math.max(...live.render(500).map(Math.abs))).toBeGreaterThan(0);
+    expect(events("note-played").map((note) => note.noteName)).toEqual(["D4"]);
+    expect(releasedIds()).toEqual(attackedIds());
+    expect(phrases.takeNotes.map((note) => note.note)).toEqual(["D4"]);
+    expect(touches()).toEqual([]);
+    expect(live.core.voiceCount).toBe(0);
+  });
+
   it("a disconnected MIDI port releases only its own notes, waiting or sounding", async () => {
     mountQwerty();
     const left = addInput("left", "MIDI keyboard");
@@ -518,8 +574,7 @@ describe("one performer: W3 releases and ownership", () => {
     midi(left, 0x90, 64);
     await settle();
 
-    left.state = "disconnected";
-    access.onstatechange?.({ port: { type: "input", id: "left", state: "disconnected" } });
+    disconnectInput(left);
     wake();
     await settle();
 

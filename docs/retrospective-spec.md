@@ -459,10 +459,9 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 
   Sharps-only pitch classes may stay as internal lookup keys, but never reach a label.
 - **Minor syllables.** The syllable table is parameterised by a minor convention: do-based by default, la-based selectable. The choice lives in learn settings.
-- **Mode remap.** Remapping a melody to another mode is by pitch. When the two scales have the same number of degrees, map by degree. Otherwise:
-  - snap each note to the nearest tone of the target scale;
-  - ties go to the lower pitch, as #140 already does;
-  - a note with no near target becomes borrowed, keeping its pitch and taking its chromatic syllable.
+- **Mode remap.** Use the original pitches and compare the two scales by degree count. Break ties in favour of the lower pitch.
+  - **Same count.** Map scale tones by degree. For a borrowed pitch, map the two degrees that enclose it, including across the octave boundary. Choose the nearest target tone inside that interval, including its endpoints, even if it is more than a semitone away. Two pitches may coincide after mapping, but their order cannot reverse.
+  - **Different counts.** Snap to the nearest target tone within one semitone. If none is that close, keep the pitch as borrowed and use its chromatic syllable.
 
   The pattern mode switch, phrase-book follow, and Looper bending all call this one function. If Looper slices merge first, a follow-up replaces their local bending policy with it.
 - **Stored formats are not changed by this workstream.** Identity is derived at read time from what is already stored (pitch plus context). Moving stored notes to a degree-first format is a separate, migration-gated decision (W6).
@@ -475,7 +474,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 - **The Joystick's character set** gains a diatonic-sevenths option; the current jazz character remains. Roman numerals are derived from the degree and the chord quality.
 - **MIDI** plays out-of-scale notes and labels them through the identity module.
 - **Humming.**
-  - Import never throws on an out-of-key pitch. Notes within ±40 cents of a scale tone snap to it; others become borrowed. The live lane uses the same rule instead of dropping pitches (S141).
+  - Import never throws on an out-of-key pitch. Both import and the live lane round to the nearest semitone first. A note is borrowed only when that rounded pitch class falls outside the scale. Cents describe intonation and do not determine membership (S141).
   - The live pitch gate confirms a new semitone only past about 60 cents of hysteresis, over a time window rather than a frame count, and suppresses single-frame octave jumps.
   - Velocity comes from the voice's RMS, not the detector's confidence.
   - Recording length is capped (default 60 s) with a visible countdown.

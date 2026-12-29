@@ -67,7 +67,7 @@ function polyBlamp(t: number, dt: number) {
     : t > 1 - dt ? (1 + (t - 1) / dt) ** 3 / 3 : 0
 }
 interface PlannedNote extends LiveInputNote {
-  /** Already in an earlier scheduling snapshot. */
+  /** Included in the most recent scheduling snapshot. */
   announced?: boolean
   noteId: string
   ownerId: string
@@ -692,6 +692,11 @@ export class LiveAudioCore {
         const instrument = this.instrument(note.instrumentId)
         return instrument && (instrument.kind !== 'sample-bank' || this.zone(instrument, note.pitch)?.channels[0]?.length)
       }).slice(-MAX_AUDIO_VOICES)
+      // Losing a spot cancels its receipt. If it returns on the deadline
+      // it needs admission again, just like a new note.
+      if (notes !== pulse.notes) for (const note of pulse.notes) {
+        if (note.announced && !notes.includes(note)) note.announced = false
+      }
       for (const note of notes) {
         if (awaitingAdmission && !note.announced) continue
         note.announced = true

@@ -142,6 +142,8 @@ export function ensureSingleTake(
     book.takeId = chosen.id;
     book.recorder ??= freshRecorder("fresh", chosen.duration);
     book.recorder.baseDuration ??= chosen.duration;
+    // A damaged list says nothing about which notes were played or loaded.
+    if (!Array.isArray(book.recorder.liveNoteIds)) book.recorder.liveNoteIds = [];
     // Live wall-clock anchors do not survive a reload.
     book.recorder.wallOrigin = null;
     book.recorder.lastReleaseWall = null;

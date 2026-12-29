@@ -440,6 +440,55 @@ describe("two tabs, one shelf", () => {
     expect(ids(stored())).toContain("mine");
   });
 
+  it("skips a backup when adopting another desk's edits changes nothing shared", async () => {
+    const a = openTab();
+    const b = openTab();
+    expect(a.save()).toBe(true);
+    expect(b.save()).toBe(true);
+    expect(stored().book.takeId).not.toBe(a.state.book.takeId);
+    vi.stubGlobal("indexedDB", undefined);
+
+    for (const name of ["First rename", "Another rename"]) {
+      const other = stored();
+      other.book.libraryNames.remote = name;
+      const damaged = JSON.stringify({ $version: PHRASE_FORMAT_VERSION, data: other },
+        (key, value) => key === "liveNoteIds" ? {} : value);
+      localStorage.setItem("phrases", damaged);
+      a.hear();
+      expect(a.state.book.libraryNames.remote).toBe(name);
+      // The watcher saves the merged shelf. Only this tab's desk differs.
+      expect(a.save()).toBe(true);
+      await a.settled();
+      expect(a.pending).toBe(false);
+      expect(a.stored).not.toContain(false);
+      expect(localStorage.getItem("phrases")).toBe(damaged);
+    }
+  });
+
+  it("backs up damaged recorder IDs from a concurrent save and retains both tabs' edits", async () => {
+    const a = openTab({ listening: false });
+    expect(a.save()).toBe(true);
+    const other = stored();
+    other.book.libraryNames.remote = "Other tab";
+    const damaged = JSON.stringify({ $version: PHRASE_FORMAT_VERSION, data: other },
+      (key, value) => key === "liveNoteIds" ? {} : value);
+    localStorage.setItem("phrases", damaged);
+
+    const held = new Map();
+    pressNote(a.state.book, held, {
+      noteId: "here", wallTime: NOW, context, note: "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
+    });
+    const added = releaseNote(a.state.book, held, "here", NOW + 200)!;
+    expect(a.save()).toBe(false);
+    expect(a.pending).toBe(true);
+    expect(localStorage.getItem("phrases")).toBe(damaged);
+    await a.settled();
+    expect(await listPhraseBackups()).toMatchObject([{ label: "unreadable", raw: damaged }]);
+    expect(stored().book.libraryNames.remote).toBe("Other tab");
+    expect(stored().book.recorder.liveNoteIds).toEqual([added.id]);
+    expect(getTake(stored().book).notes).toEqual([added]);
+  });
+
   it("never moves a tab that is playing off its desk when another tab loads and saves", () => {
     const a = openTab();
     a.save();

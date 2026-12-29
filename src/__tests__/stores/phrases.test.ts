@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
 import { createApp, nextTick } from "vue";
 import piniaPluginPersistedstate from "pinia-plugin-persistedstate";
 import { setActivePinia } from "pinia";
@@ -9,6 +10,8 @@ import { useMusicStore } from "@/stores/music";
 import { useInstrumentStore } from "@/stores/instrument";
 import { useVisualConfigStore } from "@/stores/visualConfig";
 import { isPrewarmed, prewarmSoundSamples } from "@/services/audioEngine";
+import { bindingFor } from "@/services/persistenceCodec";
+import { listPhraseBackups } from "@/services/phraseBackups";
 import {
   deserializePatternsState,
   serializePatternsState,
@@ -281,6 +284,90 @@ describe("phrases store", () => {
     useMusicStore().setMode(source.context.mode);
     await nextTick();
     expect(store.takeNotes).toEqual(original);
+  });
+
+  describe("a damaged list of recorded note IDs", () => {
+    beforeEach(() => { vi.stubGlobal("indexedDB", new IDBFactory()); });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    function reload() {
+      store.$dispose();
+      setActivePinia(createTestPinia());
+      useVisualConfigStore().updateConfig("codeStrip", { bpm: 120 });
+      store = usePhrasesStore();
+    }
+
+    async function openDamagedCopy(ids: unknown) {
+      playPhrase(store, "before", START);
+      const keptId = store.keepTake()!;
+      store.openPhrase(keptId);
+      await nextTick();
+      const saved = JSON.parse(localStorage.getItem("phrases")!);
+      saved.data.book.recorder.liveNoteIds = ids;
+      const raw = JSON.stringify(saved, null, 1);
+      localStorage.setItem("phrases", raw);
+      reload();
+      return { raw, keptId, copyId: saved.data.book.takeId };
+    }
+
+    it("records into a Kept copy, backs up the damaged bytes and files the edit after reload", async () => {
+      const { raw, keptId, copyId } = await openDamagedCopy({});
+      expect(store.takeId).toBe(copyId);
+      expect(store.lastLiveNoteId).toBeNull();
+      expect(store.isTakeTouched).toBe(false);
+      const later = START + 60_000;
+      tap(store, "after", 1, later);
+      expect(store.takeNotes).toHaveLength(4);
+      const added = store.takeNotes[3];
+      expect(added.pressTime).toBe(800);
+      expect(store.lastLiveNoteId).toBe(added.id);
+      expect(store.isTakeTouched).toBe(true);
+      expect(store.book.recorder).toMatchObject({
+        origin: "kept", baseDuration: 800, liveNoteIds: [added.id], edited: true, lastReleaseWall: later + 200,
+      });
+
+      await nextTick();
+      expect(localStorage.getItem("phrases")).toBe(raw);
+      await bindingFor("phrases")!.settled();
+      expect(await listPhraseBackups()).toMatchObject([{ label: "unreadable", raw }]);
+      reload();
+      expect(store.takeId).toBe(copyId);
+      expect(store.lastLiveNoteId).toBe(added.id);
+      expect(store.book.recorder.lastReleaseWall).toBeNull();
+      store.startBlankTake();
+      expect(store.findPhrase(copyId)?.shelf).toBe("recent");
+      expect(store.findPhrase(copyId)?.notes[3]).toEqual(added);
+      expect(store.findPhrase(keptId)?.notes).toHaveLength(3);
+    });
+
+    it.each([null, "bad", undefined])("preserves %s on unrelated saves and retries a refused repair", async (ids) => {
+      const { keptId } = await openDamagedCopy(ids);
+      vi.stubGlobal("indexedDB", undefined);
+      store.renamePhrase(keptId, "Keep this");
+      await nextTick();
+      const before = localStorage.getItem("phrases")!;
+      const book = JSON.parse(before).data.book;
+      expect(book.phrases.find((phrase: { id: string }) => phrase.id === keptId).name).toBe("Keep this");
+      expect(book.recorder.liveNoteIds).toBe(ids);
+
+      tap(store, "after", 1, START + 1000);
+      await nextTick();
+      await bindingFor("phrases")!.settled();
+      expect(store.shelfNotice).toBe("failed");
+      expect(localStorage.getItem("phrases")).toBe(before);
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      tap(store, "next", 2, START + 1500);
+      await nextTick();
+      await bindingFor("phrases")!.settled();
+      expect(await listPhraseBackups()).toMatchObject([{ label: "unreadable", raw: before }]);
+      expect(store.shelfNotice).toBeNull();
+      reload();
+      expect(store.takeNotes).toHaveLength(5);
+      expect(store.book.recorder.liveNoteIds).toEqual(store.takeNotes.slice(3).map((note) => note.id));
+      store.undoLastNote();
+      expect(store.takeNotes).toHaveLength(4);
+      expect(store.lastLiveNoteId).toBe(store.takeNotes[3].id);
+    });
   });
 
   it("keeps the rests of notes played into a take restored by a reload", () => {

@@ -205,6 +205,48 @@ describe("phrases store", () => {
       expect(store.takeNotes).toHaveLength(3);
     });
 
+    it("uses the ready fallback for Play when a reopened Recent sound fails to warm", async () => {
+      const instruments = useInstrumentStore();
+      await instruments.setInstrument("gm_flute");
+      playPhrase(store, "recent", START);
+      const id = store.takeId;
+      const notes = JSON.parse(JSON.stringify(store.takeNotes));
+      store.startBlankTake();
+      await instruments.setInstrument("triangle");
+      vi.mocked(isPrewarmed).mockImplementation(name => name === "triangle");
+      vi.mocked(prewarmSoundSamples).mockRejectedValueOnce(new Error("offline"));
+
+      store.openPhrase(id);
+      await vi.waitFor(() => expect(instruments.lastWarmupErrorInstrument).toBe("gm_flute"));
+      expect(instruments.currentInstrument).toBe("triangle");
+      expect(store.book.recorder.origin).toBe("recent");
+      expect(store.takeId).toBe(id);
+      expect(store.takeContext.instrument).toBe("triangle");
+      expect(store.takeNotes).toEqual(notes);
+    });
+
+    it("ignores a failed warmup after the player leaves the Recent phrase", async () => {
+      const instruments = useInstrumentStore();
+      await instruments.setInstrument("gm_flute");
+      playPhrase(store, "old", START);
+      const id = store.takeId;
+      store.startBlankTake();
+      await instruments.setInstrument("triangle");
+      vi.mocked(isPrewarmed).mockImplementation(name => name === "triangle");
+      let fail!: () => void;
+      vi.mocked(prewarmSoundSamples).mockReturnValueOnce(new Promise<void>((_, reject) => {
+        fail = () => reject(new Error("offline"));
+      }));
+      store.openPhrase(id);
+      store.startBlankTake();
+      const next = store.takeId;
+      fail();
+      await vi.waitFor(() => expect(instruments.lastWarmupErrorInstrument).toBe("gm_flute"));
+      expect(store.takeId).toBe(next);
+      expect(next).not.toBe(id);
+      expect(store.book.phrases.find(phrase => phrase.id === id)?.context.instrument).toBe("gm_flute");
+    });
+
     it("reopens a Recent phrase in place on the working sound", async () => {
       const source = keptOn("kawai", "dead-recent");
       source.shelf = "recent";

@@ -327,11 +327,15 @@ export const usePhrasesStore = defineStore(
         if (
           result.status === "failed"
           && result.fallback
+          && instrumentStore.currentInstrument === result.fallback
           && book.value.takeId === phrase.id
           && take.value.context.instrument === result.instrument
           && !isLoopOwned(phrase.id)
         ) {
-          followControls(book.value, held, liveContext.value);
+          // Recent reopens in place and ignores ordinary control changes.
+          // Play still needs the working sound. Keep the rest of the take intact.
+          if (book.value.recorder.origin === "recent") take.value.context.instrument = result.fallback;
+          else followControls(book.value, held, liveContext.value);
         }
       });
       instrumentStore.applyShape(context.shape);

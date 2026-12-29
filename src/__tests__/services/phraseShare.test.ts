@@ -76,6 +76,29 @@ it.each(["notes", "pitchExpression", "gainExpression"] as const)("refuses a send
   expect(source).toEqual(before);
 });
 
+const limitMs = PHRASE_SHARE_LIMITS.durationMs;
+it.each([
+  { duration: limitMs + 0.25, at: 100, gate: 200 },
+  { duration: limitMs, at: limitMs + 0.25, gate: 0 },
+  { duration: limitMs, at: limitMs - 100, gate: 100.25 },
+  { duration: 400, at: limitMs, gate: 1 },
+])("refuses to send a truncated link for duration $duration, onset $at, gate $gate", async ({
+  duration, at, gate,
+}) => {
+  const source = { ...phrase, duration, notes: [note("C4", START, 50), note("D4", START + at, gate)] };
+  const before = structuredClone(source);
+  await expect(phraseShareUrl(source, "https://emotitone.app/")).rejects.toThrow(/too large|unsupported/);
+  expect(source).toEqual(before);
+});
+
+it("allows a gate ending exactly at ten minutes relative to the first onset", async () => {
+  const source = { ...phrase, duration: limitMs,
+    notes: [note("C4", START, 50), note("D4", START + limitMs - 50.25, 50.25)] };
+  const received = await decodePhraseShare(await encodePhraseShare(source));
+  expect(received?.duration).toBe(limitMs);
+  expect(received?.notes[1]).toMatchObject({ pressTime: limitMs - 50.25, duration: 50.25, releaseTime: limitMs });
+});
+
 it("round-trips a phrase at the receiver's note limit", async () => {
   const source = { ...structuredClone(phrase), notes: Array.from({ length: PHRASE_SHARE_LIMITS.notes }, () => structuredClone(phrase.notes[0])) };
   expect((await decodePhraseShare(await encodePhraseShare(source)))?.notes).toHaveLength(PHRASE_SHARE_LIMITS.notes);

@@ -235,9 +235,13 @@ export async function encodePhraseShare(
   phrase: Pick<Phrase, "name" | "notes" | "context" | "duration">,
 ): Promise<string> {
   const payload = wirePhrase(phrase);
-  // Apply the receiver's structural limits before promising a working link.
-  // Refuse the whole phrase rather than silently truncating notes or curves.
-  if (!readSharedPhrase(payload)) throw new Error("This phrase is too large or unsupported for a link");
+  // The reader clamps untrusted links for playback. Before sending, check
+  // the authored rest and every relative gate so that clamp cannot cut a take.
+  const { durationMs } = PHRASE_SHARE_LIMITS;
+  if (payload.d > durationMs || payload.n.some(note => note.t + note.l > durationMs)
+    || !readSharedPhrase(payload)) {
+    throw new Error("This phrase is too large or unsupported for a link");
+  }
   const json = new TextEncoder().encode(JSON.stringify(payload));
   if (json.byteLength > PHRASE_SHARE_LIMITS.payloadBytes) throw new Error("This phrase is too large for a link");
   let token = `j${toBase64Url(json)}`;

@@ -524,7 +524,7 @@ CI is the enforcement layer over all five. The package test suite runs the workl
 - **All Stage motion uses elapsed time** (dt) from the frame clock. Lifecycle timestamps use the same clock rather than wall time.
 - **The render loop idles** when there are no notes and no audio energy, when the page is hidden, and when Visuals are off.
 - **Adaptive quality.** The performance monitor's "poor" tier lowers the field resolution, drops blur filters, and turns off non-essential layers. The cost of the body-subtree mutation observer and of canvas filter support on iOS Safari are measured, and fallbacks are added where filters are unsupported.
-- **Frame budget.** A frame-budget check runs on one named phone and one mid-range laptop. It records frame pacing for an idle Stage, a held chord, and a playing loop (S144). The audio phone gate does not cover frames, so this runs beside it.
+- **Frame budget.** A frame-budget check runs on one named phone and one mid-range laptop. It records frame pacing for an idle Stage, a held chord, and a playing loop (S144). The audio phone gate reports frame pacing during its soak. Run the separate idle, chord and loop comparisons alongside it.
 - **Audio context:**
   - It resumes from any non-running state, including iOS "interrupted", on the next user gesture or visibility return.
   - The audio session is set to playback where the API exists.

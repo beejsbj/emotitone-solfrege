@@ -648,15 +648,18 @@ and PCM capture, as #140 and the spike do.
 2. **What Burooj posts.** Attacks lost and doubled, mute and solo from tap to
    audible change, worklet render cost per quantum, memory with the piano,
    and frame pacing. The worklet records render cost per quantum as a
-   histogram, and the p99 and maximum are compared with the budget derived from the measured sample rate (128 frames:
-   2.9 ms at 44.1 kHz, 2.67 ms at 48 kHz).
+   histogram. With the performance clock, compare p99 and maximum with the
+   budget for 128 frames at the measured rate (2.9 ms at 44.1 kHz or
+   2.67 ms at 48 kHz). Record Date-only readings without grading them.
    This measures the processor callback alone. Browser mixing, native effects
    outside the worklet and device output share that deadline. Check the
    separate whole-graph underrun row in `src/lab/phoneGate/report.ts`.
    A nonzero counter fails. When the browser exposes no counter, record
    clock slip and gaps as estimates and report listening observations
    separately. A fast callback alone cannot establish end-to-end timing.
-3. **Test cases:**
+3. **Workloads.** The preview uses four piano members at 100 BPM
+   (`src/lab/phoneGate/fixtures.ts`). Report additional stress cases
+   separately and identify which were actually run, including any of these:
    - eight dense members;
    - sampled and soundfont instruments;
    - release tails;
@@ -733,11 +736,10 @@ the AGPL code. The open question is only the unlicensed GM fonts (finding 3).
   to the thread that renders every voice. A quantum that overruns is an
   audible dropout, not a late note. The cost is a few binary searches per
   member, which is small next to resampling voices, but nobody has measured it
-  on a phone. The phone gate measures render cost per quantum and listens for
-  dropouts with eight members, including more distinct sampled instruments
-  than the residency cap. The mitigations are
-  that the worklet already caps voices at 64 with steal fades, and the effect
-  buses stay native.
+  on every target phone. The four-member phone gate measures callback
+  cost and asks about audible dropouts. A separate eight-member stress
+  case with more distinct sampled instruments than the residency cap must
+  distinguish refused banks from missed deadlines.
 - **GC on the audio thread.** Table swaps allocate in the worklet by design.
   A structured clone arrives on the audio thread, and a key or mode bend
   rebuilds every member at once. Bound it:

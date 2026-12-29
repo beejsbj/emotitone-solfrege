@@ -131,6 +131,8 @@ function createBookWatchSource() {
   const revisions = new WeakMap<PatternNote, ComputedRef<number>>();
 
   function noteRevision(note: PatternNote): number {
+    // Older saved arrays can contain primitives. Only objects have nested edits to watch.
+    if (note === null || typeof note !== "object") return 0;
     let revision = revisions.get(note);
     if (!revision) {
       revision = computed<number>((previous = 0) => {
@@ -153,7 +155,9 @@ function createBookWatchSource() {
   return (book: PhraseBook) => ({
     ...book,
     // Iterate ids in bulk so Vue tracks changes to the list in one dependency.
-    recorder: { ...book.recorder, liveNoteIds: [...(book.recorder.liveNoteIds ?? [])] },
+    recorder: Array.isArray(book.recorder.liveNoteIds)
+      ? { ...book.recorder, liveNoteIds: [...book.recorder.liveNoteIds] }
+      : book.recorder,
     phrases: book.phrases.map(({ notes, modeBase, ...phrase }) => ({
       ...phrase,
       notes: notes.map(noteRevision),

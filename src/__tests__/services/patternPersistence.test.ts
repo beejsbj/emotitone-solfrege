@@ -130,6 +130,41 @@ describe("pattern persistence serializer", () => {
     }
   });
 
+  it.each([
+    { field: "notes", entry: 0 },
+    { field: "modeBase", entry: 0 },
+    { field: "modeBase", entry: null },
+    { field: "liveNoteIds", entry: {} },
+  ])("autosaves unrelated edits after loading malformed $field ($entry)", async ({ field, entry }) => {
+    const seed = makeStore();
+    const kept = { ...seed.take, id: "kept-1", shelf: "kept", notes: [createNote(1)] };
+    const book = JSON.parse(serializePatternsState({ ...seed.book, phrases: [seed.take, kept] }));
+    if (field === "notes") book.phrases[0] = { ...book.phrases[0], number: 1, notes: [entry] };
+    if (field === "modeBase") book.phrases[0].modeBase = { context: seed.takeContext, notes: [entry] };
+    if (field === "liveNoteIds") book.recorder.liveNoteIds = entry;
+    storage.setItem("phrases", JSON.stringify({ $version: PHRASE_FORMAT_VERSION, data: { book, isRecordingEnabled: true } }));
+    seed.$dispose();
+
+    const store = makeStore();
+    try {
+      // Let desk recovery finish so only this nested edit can trigger the save.
+      await nextTick();
+      await nextTick();
+      store.book.phrases.find((phrase) => phrase.id === kept.id)!.notes[0].velocity = 0.3;
+      await nextTick();
+      const saved = () => JSON.parse(storage.getItem("phrases")!).data.book;
+      expect(saved().phrases[1].notes[0].velocity).toBe(0.3);
+      const id = store.library[0].id;
+      expect(store.renamePhrase(id, "New name")).toBe(true);
+      await nextTick();
+      expect(saved().libraryNames[id]).toBe("New name");
+      expect(saved().phrases[0]).toEqual(book.phrases[0]);
+      expect(saved().recorder.liveNoteIds).toEqual(book.recorder.liveNoteIds);
+    } finally {
+      store.$dispose();
+    }
+  });
+
   it("leaves malformed persisted JSON on safe defaults and allows a later save", async () => {
     storage.setItem("phrases", "{ malformed");
     const store = makeStore();

@@ -76,7 +76,7 @@
         <header class="focused-sheet__head">
           <div>
             <p class="focused-sheet__source">Production stress case · same source</p>
-            <h2 class="focused-sheet__title">Fourteen destinations</h2>
+            <h2 class="focused-sheet__title">Config destinations</h2>
           </div>
           <Sticker variant="fill" color="ivory">Live recipe</Sticker>
         </header>
@@ -118,6 +118,7 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
+import { CONFIG_TABS as configTabs } from "@/components/configTabs";
 import Sticker from "@/components/primatives/Sticker";
 import FocusedPoster from "./focused/FocusedPoster.vue";
 import "./focused/focused-page.css";
@@ -126,7 +127,7 @@ import TabbedOverlayPanel, { type TabbedOverlayTab } from "../components/TabbedO
 
 const sourceValue = ref("instrument");
 const instrumentValue = ref("keys");
-const configValue = ref("home");
+const configValue = ref(configTabs[0].value);
 
 const sourceTabs: TabItem[] = [
   { label: "Anim", value: "instrument" },
@@ -141,29 +142,6 @@ const instrumentTabs: TabbedOverlayTab[] = [
   { value: "gm", label: "General MIDI", shortLabel: "GM" },
   { value: "drums", label: "Drums", shortLabel: "Drums" },
 ];
-
-const configLabels = [
-  ["home", "Scenes", "Home"],
-  ["blobs", "Blobs", "Blobs"],
-  ["ambient", "Ambient Glow", "Glow"],
-  ["strings", "Strings", "Lines"],
-  ["animation", "Animation", "Anim"],
-  ["frequencyMapping", "Frequency Mapping", "Freq"],
-  ["dynamicColors", "Dynamic Colors", "Color"],
-  ["hilbertScope", "Hilbert Scope", "Scope"],
-  ["uiBeat", "UI Beat", "Beat"],
-  ["patterns", "Patterns", "Patt"],
-  ["keyboard", "Keyboard", "Keys"],
-  ["codeStrip", "Code Strip", "Code"],
-  ["midi", "MIDI & ROLI", "MIDI"],
-  ["presets", "Presets", "Presets"],
-] as const;
-
-const configTabs: TabbedOverlayTab[] = configLabels.map(([value, label, shortLabel]) => ({
-  value,
-  label,
-  shortLabel,
-}));
 
 const labelFor = (tabs: TabbedOverlayTab[], value: string) =>
   tabs.find((tab) => tab.value === value)?.label;

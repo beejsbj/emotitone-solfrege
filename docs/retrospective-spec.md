@@ -459,7 +459,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 
   Sharps-only pitch classes may stay as internal lookup keys, but never reach a label.
 - **Minor syllables.** The syllable table is parameterised by a minor convention: do-based by default, la-based selectable. The choice lives in learn settings.
-- **Mode remap.** Use the original pitches and compare the two scales by degree count. Break ties in favour of the lower pitch.
+- **Mode remap.** Returning to the original mode restores the original notes exactly, including borrowed notes. For a different mode, use the original pitches and compare the two scales by degree count. Break ties in favour of the lower pitch.
   - **Same count.** Map scale tones by degree. For a borrowed pitch, map the two degrees that enclose it, including across the octave boundary. Choose the nearest target tone inside that interval, including its endpoints, even if it is more than a semitone away. Two pitches may coincide after mapping, but their order cannot reverse.
   - **Different counts.** Snap to the nearest target tone within one semitone. If none is that close, keep the pitch as borrowed and use its chromatic syllable.
 

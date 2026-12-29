@@ -486,9 +486,11 @@ export function releaseNote(
     duration,
   };
 
-  // Completion order can differ from onset order; keep notes onset-sorted.
-  const insertAt = phrase.notes.findIndex((existing) => existing.pressTime > note.pressTime);
-  phrase.notes.splice(insertAt < 0 ? phrase.notes.length : insertAt, 0, note);
+  // Most releases append. Walk back only over later onsets, keeping ties in release order.
+  const notes = phrase.notes;
+  let insertAt = notes.length;
+  while (insertAt > 0 && notes[insertAt - 1].pressTime > note.pressTime) insertAt--;
+  notes.splice(insertAt, 0, note);
   phrase.duration = Math.max(phrase.duration, note.releaseTime);
 
   if (phrase.id === book.takeId) {

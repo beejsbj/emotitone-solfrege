@@ -95,6 +95,41 @@ describe("pattern persistence serializer", () => {
     store.removeEventListeners();
   });
 
+  it("autosaves isolated note edits, including nested curves and same-id replacements", async () => {
+    const store = makeStore();
+    const savedTake = () => JSON.parse(storage.getItem("phrases")!).data.book.phrases[0];
+    try {
+      store.take.notes.push({
+        ...createNote(0),
+        articulation: { attack: 0.01, decay: 0.1, sustain: 1, release: 0.2 },
+        pitchExpression: [{ timeMs: 0, cents: 0 }, { timeMs: 100, cents: 10 }],
+      });
+      store.take.modeBase = { notes: [createNote(0)], context: store.takeContext };
+      await nextTick();
+
+      store.take.notes[0].articulation!.release = 0.4;
+      await nextTick();
+      expect(savedTake().notes[0].articulation.release).toBe(0.4);
+
+      store.take.notes[0].pitchExpression![1].cents = 25;
+      await nextTick();
+      expect(savedTake().notes[0].pitchExpression[1].cents).toBe(25);
+
+      store.take.modeBase.notes[0].velocity = 0.3;
+      await nextTick();
+      expect(savedTake().modeBase.notes[0].velocity).toBe(0.3);
+
+      store.take.notes[0] = createNote(0);
+      await nextTick();
+      expect(savedTake().notes[0]).toEqual(createNote(0));
+      store.take.notes[0].velocity = 0.6;
+      await nextTick();
+      expect(savedTake().notes[0].velocity).toBe(0.6);
+    } finally {
+      store.$dispose();
+    }
+  });
+
   it("leaves malformed persisted JSON on safe defaults and allows a later save", async () => {
     storage.setItem("phrases", "{ malformed");
     const store = makeStore();

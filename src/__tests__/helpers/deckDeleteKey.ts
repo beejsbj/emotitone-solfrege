@@ -53,6 +53,24 @@ export async function expectDeleteToStayOnControl(target: Element, key: string) 
     (target as HTMLElement).blur();
     expect(document.activeElement).toBe(document.body);
     await press(document.body, key, true);
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+    await press(document.body, key, true);
+    expect.soft(liveIds()).toEqual(original);
+    expect.soft(savedIds()).toEqual(original);
+
+    // Editing must retain native deletion. Its held key can also outlive the field.
+    document.body.dispatchEvent(new KeyboardEvent("keyup", { key, code: key, bubbles: true }));
+    const field = document.createElement("input");
+    document.body.append(field);
+    try {
+      field.focus();
+      const edit = new KeyboardEvent("keydown", { key, code: key, bubbles: true, cancelable: true });
+      field.dispatchEvent(edit);
+      expect(edit.defaultPrevented).toBe(false);
+    } finally {
+      field.remove();
+    }
     await press(document.body, key, true);
     expect.soft(liveIds()).toEqual(original);
     expect.soft(savedIds()).toEqual(original);

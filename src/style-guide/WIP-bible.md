@@ -74,7 +74,7 @@ So when judging a playing-zone part, first ask whether it is **chassis** or **ap
 
 Recorded corrections that already enforce this:
 
-- Brand colours are decorative; brass is instrument metal (2026-05-27).
+- Brand papers are decorative. Brass is instrument metal (2026-05-27).
 - The picker keeps Brass off its Stickers (2026-09-08). The Brass Tabs chip is an instrument metal treatment. Alongside the designated Config masters, the [Shape tab and its six unframed Knobs](DESIGN_LOG.md) use Brass (2026-09-21).
 - Neutral gray chrome moved onto Ink/Ivory; only hardware wells stay neutral (2026-09-26).
 
@@ -124,7 +124,7 @@ Ask these in order:
 ## 11. Hard don'ts
 
 - No glassmorphism: blur, frosted panels, or translucent chrome.
-- No brand colour in the playing zone.
+- No brand colour in the playing zone except the MIDI error LED in §3.
 - No second Music Color palette or calculation.
 - No Brass as decoration or in picker Stickers.
 - No default borders, trays, or housings around playing surfaces.

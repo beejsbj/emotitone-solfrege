@@ -133,5 +133,5 @@ Ask these in order:
 ## 12. Open
 
 - **How far the poster voice reaches into the product:** Burooj to decide.
-- **Top-menu panels:** the Tabs chip and picker Stickers are applied paper. Is the panel behind them chassis, or something else?
+- **Top-menu panels:** paper Tabs chips and picker Stickers are applied paper. Is the panel behind them chassis, or something else?
 - **Name and status:** WIP until accepted; the full history pass may extend §2.

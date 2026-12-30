@@ -947,10 +947,8 @@ export function useMidiControls() {
 
   /** A port (or all MIDI) went away: release every note it owns, pending or not. */
   const releaseMidiNotes = (inputId?: string) => {
-    performer.releaseAllFor(
-      inputId === undefined ? MIDI_OWNER_SCOPE : midiInputScope(inputId),
-      "teardown",
-    );
+    if (inputId === undefined) performer.releaseAllFor(MIDI_OWNER_SCOPE, "teardown");
+    else performer.releaseAllFor(midiInputScope(inputId), "midi-disconnect");
   };
 
   const syncInputs = () => {

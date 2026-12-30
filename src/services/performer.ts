@@ -29,6 +29,8 @@ export type PerformerReleaseReason =
   | "input"
   /** The same physical note started again before its release arrived. */
   | "retrigger"
+  /** The MIDI input disappeared before its notes were lifted. */
+  | "midi-disconnect"
   | "blur"
   | "hidden"
   /** The instrument locked for warmup or recovery. */
@@ -48,7 +50,7 @@ export type PerformerIntent =
 /** What the performer drives. Production wires the music and keyboard stores. */
 export interface PerformerHost {
   attack(voice: PerformerVoice, isCancelled: () => boolean): Promise<string | null>;
-  releaseVoice(voiceId: string): void | Promise<void>;
+  releaseVoice(voiceId: string, cancel?: boolean): void | Promise<void>;
   setPitchBend(voiceId: string, cents: number, at?: number): void;
   setGain(voiceId: string, gain: number, at?: number): void;
   addTouch(owner: string, touchKey: string): void;
@@ -85,7 +87,7 @@ export function ownerInScope(owner: string, scope?: string) {
 export function createPerformer(host: PerformerHost) {
   const holds = new Map<string, Hold>();
   const listeners = new Set<(intent: PerformerIntent) => void>();
-  const voiceGroups = createVoiceGroupLifecycle((voiceId) => host.releaseVoice(voiceId));
+  const voiceGroups = createVoiceGroupLifecycle((...args) => host.releaseVoice(...args));
   function reportAttackError(owner: string, error: unknown) {
     if (host.onAttackError) host.onAttackError(owner, error);
     else console.error(`[Performer] Attack failed for ${owner}`, error);
@@ -118,7 +120,8 @@ export function createPerformer(host: PerformerHost) {
     holds.delete(owner);
     stopWatchdog(hold);
     // Audio first; reactive feedback and listeners follow.
-    voiceGroups.release(owner);
+    // A duplicate note-on replaces the pending attack before a later disconnect can reach it.
+    voiceGroups.release(owner, reason === "midi-disconnect" || reason === "retrigger");
     if (hold.press.touchKey !== undefined) host.removeTouch(owner);
     emit({ type: "release", owner, kind: hold.press.kind, reason });
   }

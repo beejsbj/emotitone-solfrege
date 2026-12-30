@@ -36,7 +36,7 @@ export const usePerformerStore = defineStore("performer", () => {
         ? musicStore.attackExactPitch(voice.pitch, isCancelled)
         : musicStore.attackExactPitch(voice.pitch, isCancelled, voice.velocity);
     },
-    releaseVoice: (voiceId) => musicStore.releaseNote(voiceId),
+    releaseVoice: (...args) => musicStore.releaseNote(...args),
     setPitchBend(voiceId, cents, at) {
       if (at === undefined) musicStore.setNotePitchBend(voiceId, cents);
       else musicStore.setNotePitchBend(voiceId, cents, at);

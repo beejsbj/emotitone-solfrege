@@ -3,7 +3,8 @@ export type VoiceAttack = (
 ) => Promise<string | null>;
 
 interface VoiceGroup {
-  released: boolean;
+  /** Once released, late voice ids must use the same lift or cancellation. */
+  finishVoice?: (voiceId: string) => void | Promise<void>;
   settled: boolean;
   resolvedVoiceIds: Set<string>;
   completion: Promise<string[]>;
@@ -11,7 +12,7 @@ interface VoiceGroup {
 
 export interface VoiceGroupLifecycle {
   attack(ownerId: string, voices: readonly VoiceAttack[]): Promise<string[]>;
-  release(ownerId: string): void;
+  release(ownerId: string, cancel?: boolean): void;
   releaseAll(): void;
   hasOwner(ownerId: string): boolean;
 }
@@ -22,24 +23,16 @@ export interface VoiceGroupLifecycle {
  * contact can never silence a second contact that happens to share its pitch.
  */
 export function createVoiceGroupLifecycle(
-  releaseVoice: (voiceId: string) => void | Promise<void>,
+  releaseVoice: (voiceId: string, cancel?: boolean) => void | Promise<void>,
   onAttackError: (error: unknown) => void = () => undefined,
 ): VoiceGroupLifecycle {
   const groups = new Map<string, VoiceGroup>();
 
-  function releaseResolved(group: VoiceGroup) {
-    for (const voiceId of group.resolvedVoiceIds) {
-      void releaseVoice(voiceId);
-    }
-    group.resolvedVoiceIds.clear();
-  }
-
   function attack(ownerId: string, voices: readonly VoiceAttack[]) {
     const existing = groups.get(ownerId);
-    if (existing && !existing.released) return existing.completion;
+    if (existing && !existing.finishVoice) return existing.completion;
 
     const group: VoiceGroup = {
-      released: false,
       settled: false,
       resolvedVoiceIds: new Set(),
       completion: Promise.resolve([]),
@@ -48,11 +41,11 @@ export function createVoiceGroupLifecycle(
 
     group.completion = Promise.all(voices.map(async (attackVoice) => {
       try {
-        const voiceId = await attackVoice(() => group.released);
+        const voiceId = await attackVoice(() => Boolean(group.finishVoice));
         if (!voiceId) return null;
 
-        if (group.released) {
-          void releaseVoice(voiceId);
+        if (group.finishVoice) {
+          void group.finishVoice(voiceId);
         } else {
           group.resolvedVoiceIds.add(voiceId);
         }
@@ -64,7 +57,7 @@ export function createVoiceGroupLifecycle(
     })).then((voiceIds) => voiceIds.filter((voiceId): voiceId is string => Boolean(voiceId)))
       .finally(() => {
         group.settled = true;
-        if (group.released && groups.get(ownerId) === group) {
+        if (group.finishVoice && groups.get(ownerId) === group) {
           groups.delete(ownerId);
         }
       });
@@ -72,12 +65,13 @@ export function createVoiceGroupLifecycle(
     return group.completion;
   }
 
-  function release(ownerId: string) {
+  function release(ownerId: string, cancel = false) {
     const group = groups.get(ownerId);
-    if (!group || group.released) return;
+    if (!group || group.finishVoice) return;
 
-    group.released = true;
-    releaseResolved(group);
+    group.finishVoice = cancel ? (id) => releaseVoice(id, true) : releaseVoice;
+    for (const voiceId of group.resolvedVoiceIds) void group.finishVoice(voiceId);
+    group.resolvedVoiceIds.clear();
     if (group.settled && groups.get(ownerId) === group) {
       groups.delete(ownerId);
     }
@@ -93,6 +87,6 @@ export function createVoiceGroupLifecycle(
     attack,
     release,
     releaseAll,
-    hasOwner: (ownerId) => Boolean(groups.get(ownerId) && !groups.get(ownerId)?.released),
+    hasOwner: (ownerId) => groups.has(ownerId) && !groups.get(ownerId)?.finishVoice,
   };
 }

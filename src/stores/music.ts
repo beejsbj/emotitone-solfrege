@@ -465,7 +465,7 @@ export const useMusicStore = defineStore(
       return owner ? livePerformance.setGain(owner, gain, expressionSampleAt(performanceTimestamp)) : false;
     }
 
-    async function releaseNote(noteId?: string) {
+    async function releaseNote(noteId?: string, cancel = false) {
       if (!noteId) {
         clearLiveInputs();
         return;
@@ -474,7 +474,7 @@ export const useMusicStore = defineStore(
       if (owner) {
         heldAliases.delete(noteId);
         heldOwners.delete(owner);
-        livePerformance.release(owner);
+        livePerformance.release(owner, cancel);
       }
       // Any other id (a late release from a cancelled input) never touches another owner.
     }

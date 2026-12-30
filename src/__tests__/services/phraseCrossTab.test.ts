@@ -46,11 +46,12 @@ interface Tab {
 const tabs: Tab[] = [];
 
 /** `listening: false` is a tab whose storage events never arrive: only its own saves can notice. */
-function openTab({ listening = true } = {}): Tab {
+function openTab({ listening = true, library }: { listening?: boolean; library?: readonly Phrase[] } = {}): Tab {
   const tab = { protectedIds: new Set<string>(), events: new EventTarget(), stored: [] as boolean[], pending: false } as Tab;
   const binding = createPhrasePersistence(defaults, () => context, {
     adopt: (state) => { tab.state = state; },
     protectedIds: () => tab.protectedIds,
+    library,
     onStored: (ok) => tab.stored.push(ok),
     onPending: (waiting) => { tab.pending = waiting; },
   });
@@ -287,7 +288,7 @@ describe("two tabs, one shelf", () => {
     }
   });
 
-  function openFourthCopy() {
+  function openFourthCopy(fromLibrary = false) {
     const a = openTab();
     const held = new Map();
     for (let i = 0; i < 3; i++) {
@@ -298,8 +299,14 @@ describe("two tabs, one shelf", () => {
       releaseNote(a.state.book, held, noteId, NOW + i * 200 + 100);
     }
     const source = keepTake(a.state.book, NOW + 600, context)!;
-    openPhrase(a.state.book, source, [], NOW + 700);
-    return { a, held };
+    const library: Phrase[] = [];
+    if (fromLibrary) {
+      const original = find(a.state, source)!;
+      library.push({ ...original, shelf: "library" });
+      expect(deletePhrase(a.state.book, source)).toBe(true);
+    }
+    openPhrase(a.state.book, source, library, NOW + 700);
+    return { a, held, library };
   }
 
   it.each([
@@ -310,10 +317,11 @@ describe("two tabs, one shelf", () => {
     { localUndo: true, extra: true, remoteUndo: false },
     { localUndo: false, extra: true, remoteUndo: true, reopen: true },
     { localUndo: true, extra: true, remoteUndo: true, saveUndo: true },
-  ])("keeps retired pitches after Undo before sync %j", ({ localUndo, extra, remoteUndo, reopen, saveUndo }) => {
-    const { a, held } = openFourthCopy();
+    { localUndo: true, extra: true, remoteUndo: true, saveUndo: true, fromLibrary: true },
+  ])("keeps retired pitches after Undo before sync %j", ({ localUndo, extra, remoteUndo, reopen, saveUndo, fromLibrary }) => {
+    const { a, held, library } = openFourthCopy(fromLibrary);
     a.save();
-    const b = openTab();
+    const b = openTab({ library });
     const id = getTake(b.state.book).id;
     const live = { ...context, mode: "major pentatonic" } as const;
     expect(followControls(a.state.book, held, live)).toBe(true);
@@ -343,6 +351,7 @@ describe("two tabs, one shelf", () => {
     closeTake(b.state.book, NOW + 1100, context, undefined, undefined, "navigate");
     b.save();
     expect(find(openTab().state, id)?.notes.map(note => note.note)).toEqual(pitches.map(() => "F4"));
+    if (fromLibrary) expect(library[0].notes.map(note => note.note)).toEqual(["F4", "F4", "F4"]);
   });
 
   it.each([false, true])("restores a note when a concurrent remap beats Undo (snapshot %s)", (captured) => {

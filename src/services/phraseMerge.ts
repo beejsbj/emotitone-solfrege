@@ -36,6 +36,7 @@ export interface PhraseMergeOptions {
   savedNote: (note: PatternNote) => unknown;
   /** Ids this tab still points at (the Looper's playing set). Never released by a merge. */
   protectedIds: () => ReadonlySet<string>;
+  library?: readonly Phrase[];
   /** Context for a fresh take, when the other tab moved this tab's take away. */
   context: () => PhraseContext;
   now: number;
@@ -322,12 +323,14 @@ export function mergePhraseStates(
         const loaded = agreed?.modeBase ?? (before?.book.takeId === take.id
           && before.book.recorder?.edited === false ? agreed : undefined);
         // Saving Undo first can remove a note even from the agreed copy.
-        // A Kept fork shares note IDs with its immutable source. Use only
-        // that source, in the same context, to fill surviving IDs below.
-        const kept = origin === "kept" && local.derivedFrom?.shelf === "kept"
-          ? mine.phrases.find(phrase => phrase.shelf === "kept" && phrase.id === local.derivedFrom?.id)
+        // A fork shares note IDs with its immutable source. Use only that
+        // source, in the same context, to fill surviving IDs below.
+        const lineage = local.derivedFrom;
+        const shelf = origin === "kept" ? mine.phrases : options.library;
+        const original = lineage?.shelf === origin
+          ? shelf?.find(phrase => phrase.shelf === origin && phrase.id === lineage.id)
           : undefined;
-        for (const source of [local.modeBase, incoming, loaded, kept]) {
+        for (const source of [local.modeBase, incoming, loaded, original]) {
           if (!source || source === snapshot || !sameJson(source.context, snapshot.context)) continue;
           for (const note of source.notes) if (!originals.has(note.id)) originals.set(note.id, note);
         }

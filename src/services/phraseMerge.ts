@@ -306,16 +306,24 @@ export function mergePhraseStates(
       // Retirement clears the other desk's snapshot, but this desk is
       // still open. Keep the original pitches of surviving loaded notes.
       // Before the first remap the loaded copy itself supplies that base.
-      const snapshot = take.modeBase ?? local.modeBase ?? (added ? local : undefined);
+      const incoming = other.book.phrases.find(phrase => phrase.id === take.id)?.modeBase;
+      const snapshot = take.modeBase ?? local.modeBase ?? incoming ?? (added ? local : undefined);
       if (snapshot) {
-        const remaining = new Set(take.notes.map(note => note.id));
+        // Edits beat concurrent Undo in the note merge. If the edited
+        // note survived, recover its source from the desk that kept it.
+        const originals = new Map(snapshot.notes.map(note => [note.id, note]));
+        for (const source of [local.modeBase, incoming]) {
+          if (!source || source === snapshot || !sameJson(source.context, snapshot.context)) continue;
+          for (const note of source.notes) if (!originals.has(note.id)) originals.set(note.id, note);
+        }
         // Both desks can record before either hears the other. A local
         // release is no more part of the loaded source than a remote one.
         if (snapshot === local && Array.isArray(liveNoteIds)) {
-          for (const id of liveNoteIds) remaining.delete(id);
+          for (const id of liveNoteIds) originals.delete(id);
         }
-        const notes = snapshot.notes.filter(note => remaining.has(note.id));
-        if (!take.modeBase || notes.length !== snapshot.notes.length) {
+        const notes = take.notes.flatMap(note => originals.get(note.id) ?? []);
+        if (!take.modeBase || notes.length !== snapshot.notes.length
+          || notes.some((note, i) => note !== snapshot.notes[i])) {
           take.modeBase = {
             context: { ...snapshot.context, shape: { ...snapshot.context.shape } },
             notes: notes.map(note => cloneNote(toRaw(note))),

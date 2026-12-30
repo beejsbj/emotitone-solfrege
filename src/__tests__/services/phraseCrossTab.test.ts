@@ -287,7 +287,7 @@ describe("two tabs, one shelf", () => {
     }
   });
 
-  it("keeps the original pitch after another tab undoes a different remapped note", () => {
+  function openFourthCopy() {
     const a = openTab();
     const held = new Map();
     for (let i = 0; i < 3; i++) {
@@ -299,6 +299,26 @@ describe("two tabs, one shelf", () => {
     }
     const source = keepTake(a.state.book, NOW + 600, context)!;
     openPhrase(a.state.book, source, [], NOW + 700);
+    return { a, held };
+  }
+
+  it.each([false, true])("restores a note when a concurrent remap beats Undo (snapshot %s)", (captured) => {
+    const { a, held } = openFourthCopy();
+    if (captured) expect(followControls(a.state.book, held, { ...context, key: "D" })).toBe(true);
+    a.save();
+    const b = openTab();
+    expect(undoLastNote(b.state.book)).toBeTruthy();
+    expect(followControls(a.state.book, held, { ...context, mode: "major pentatonic" })).toBe(true);
+    a.save();
+    b.hear();
+    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["E4", "E4", "E4"]);
+    expect(followControls(b.state.book, held, context)).toBe(true);
+    b.save();
+    expect(getTake(openTab().state.book).notes.map(note => note.note)).toEqual(["F4", "F4", "F4"]);
+  });
+
+  it("keeps the original pitch after another tab undoes a different remapped note", () => {
+    const { a, held } = openFourthCopy();
     expect(followControls(a.state.book, held, { ...context, mode: "major pentatonic" })).toBe(true);
     a.save();
     const b = openTab();

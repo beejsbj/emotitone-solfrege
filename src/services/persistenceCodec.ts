@@ -351,7 +351,7 @@ export type WriteHold =
   /** A newer app wrote the payload; refused for the rest of this page's life. */
   | { reason: "newer"; found: number }
   /** The stored bytes must be backed up first; retried on every save. */
-  | { reason: "needs-backup"; raw: string; label: string; failedKey?: string }
+  | { reason: "needs-backup"; raw: string; label: string; failedKey?: string; partialRepair?: true }
   /** The stored bytes could not be read at all; refused for this page's life. */
   | { reason: "unread" }
   /** A backup was just restored into storage; refused until the page reloads. */
@@ -605,6 +605,9 @@ export function createPersistedBinding<T>(
       if (hold?.reason === "newer") reportSaveFailure("newer", codec.key);
       return null;
     }
+    // Undo can remove the need to replace a damaged field. Re-evaluate a
+    // failed partial repair against this save, leaving whole-payload holds intact.
+    if (hold?.reason === "needs-backup" && hold.partialRepair && !pendingBackup) hold = null;
     if (!releaseHold()) return null;
     if (restoredElsewhere()) return null;
     const raw = stored.value;
@@ -671,7 +674,7 @@ export function createPersistedBinding<T>(
       // and no backup. A direct prepare hands out bytes for a caller to write.
       const unchanged = mode === "save" && changesNothingShared(encoded, raw, own, lifted);
       if (!unchanged && repairRaw !== null) {
-        hold = { reason: "needs-backup", raw: repairRaw, label: "unreadable" };
+        hold = { reason: "needs-backup", raw: repairRaw, label: "unreadable", partialRepair: true };
         // An adopted merge above must also survive the asynchronous retry.
         if (backup) queuedState = { state };
         if (!releaseHold()) return null;

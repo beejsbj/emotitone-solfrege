@@ -340,6 +340,33 @@ describe("phrases store", () => {
       expect(store.findPhrase(keptId)?.notes).toHaveLength(3);
     });
 
+    it("saves unrelated edits after undoing a repair whose backup failed", async () => {
+      const { keptId, raw } = await openDamagedCopy({});
+      vi.stubGlobal("indexedDB", undefined);
+      tap(store, "after", 1, START + 1000);
+      await nextTick();
+      await bindingFor("phrases")!.settled();
+      expect(localStorage.getItem("phrases")).toBe(raw);
+      expect(store.shelfNotice).toBe("failed");
+
+      store.undoLastNote();
+      store.renamePhrase(keptId, "After undo");
+      await nextTick();
+      await bindingFor("phrases")!.settled();
+      const saved = localStorage.getItem("phrases")!;
+      expect(JSON.parse(saved).data.book.recorder.liveNoteIds).toEqual({});
+      expect(store.shelfNotice).toBeNull();
+      reload();
+      expect(store.findPhrase(keptId)?.name).toBe("After undo");
+      expect(store.takeNotes).toHaveLength(3);
+
+      vi.stubGlobal("indexedDB", new IDBFactory());
+      tap(store, "retry", 2, START + 2000);
+      await nextTick();
+      await bindingFor("phrases")!.settled();
+      expect(await listPhraseBackups()).toMatchObject([{ label: "unreadable", raw: saved }]);
+    });
+
     it.each([null, "bad", undefined])("preserves %s on unrelated saves and retries a refused repair", async (ids) => {
       const { keptId } = await openDamagedCopy(ids);
       vi.stubGlobal("indexedDB", undefined);

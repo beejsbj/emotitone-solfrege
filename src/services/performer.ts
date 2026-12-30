@@ -120,7 +120,8 @@ export function createPerformer(host: PerformerHost) {
     holds.delete(owner);
     stopWatchdog(hold);
     // Audio first; reactive feedback and listeners follow.
-    voiceGroups.release(owner, reason === "midi-disconnect");
+    // A duplicate note-on replaces the pending attack before a later disconnect can reach it.
+    voiceGroups.release(owner, reason === "midi-disconnect" || reason === "retrigger");
     if (hold.press.touchKey !== undefined) host.removeTouch(owner);
     emit({ type: "release", owner, kind: hold.press.kind, reason });
   }

@@ -538,6 +538,23 @@ describe("one performer: W3 releases and ownership", () => {
     expect(live.core.voiceCount).toBe(0);
   });
 
+  it("cancels both pending attacks when a retriggered MIDI key disconnects before onset", async () => {
+    const keys = addInput("keys", "MIDI keyboard");
+    await mountMidi();
+    useMusicStore().setPlayStyle("strum-up");
+    const phrases = usePhrasesStore();
+    midi(keys, 0x90, 60);
+    await vi.advanceTimersByTimeAsync(0);
+    midi(keys, 0x90, 60);
+    disconnectInput(keys);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(Math.max(...live.render(500).map(Math.abs))).toBe(0);
+    expect(events("note-played")).toEqual([]);
+    expect(phrases.takeNotes).toEqual([]);
+    expect(live.core.voiceCount).toBe(0);
+  });
+
   it("keeps another MIDI port's pending strum and plays its short tap once", async () => {
     const left = addInput("left", "MIDI keyboard");
     const right = addInput("right", "MIDI pads");

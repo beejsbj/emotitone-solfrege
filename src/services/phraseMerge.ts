@@ -309,6 +309,11 @@ export function mergePhraseStates(
       const snapshot = take.modeBase ?? local.modeBase ?? (added ? local : undefined);
       if (snapshot) {
         const remaining = new Set(take.notes.map(note => note.id));
+        // Both desks can record before either hears the other. A local
+        // release is no more part of the loaded source than a remote one.
+        if (snapshot === local && Array.isArray(liveNoteIds)) {
+          for (const id of liveNoteIds) remaining.delete(id);
+        }
         const notes = snapshot.notes.filter(note => remaining.has(note.id));
         if (!take.modeBase || notes.length !== snapshot.notes.length) {
           take.modeBase = {

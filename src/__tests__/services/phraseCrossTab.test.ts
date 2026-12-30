@@ -240,6 +240,23 @@ describe("two tabs, one shelf", () => {
     expect(reloaded[3].note).toBe(remap ? "D4" : "F4");
   });
 
+  it("keeps both desks’ simultaneous releases out of the first snapshot", () => {
+    const { a, b, held, copy } = openSharedCopy(false);
+    for (const [desk, id, note, scaleDegree] of [[a, "z", "C4", 1], [b, "a", "F4", 4]] as const) {
+      pressNote(desk.state.book, held, {
+        noteId: id, wallTime: NOW + 800, context, octave: 4, note, scaleDegree, scaleIndex: scaleDegree - 1,
+      });
+      releaseNote(desk.state.book, held, id, NOW + 900, {}, () => id);
+      desk.save();
+    }
+    a.hear();
+    expect(undoLastNote(a.state.book)?.note).toBe("C4");
+    expect(followControls(a.state.book, held, { ...context, mode: "major pentatonic" })).toBe(false);
+    closeTake(a.state.book, NOW + 1200, context, undefined, undefined, "navigate");
+    a.save();
+    expect(find(openTab().state, copy.id)?.notes.map(note => note.note)).toEqual(["C4", "C4", "C4", "F4"]);
+  });
+
   it.each(["overlap", "delete"])("keeps only surviving source notes in a shared snapshot (%s)", (change) => {
     const { a, b, held, copy, play } = openSharedCopy(false);
     if (change === "overlap") {

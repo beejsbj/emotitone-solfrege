@@ -296,21 +296,23 @@ export function mergePhraseStates(
   // tab adds or removes notes, the merged copy is no longer just its source.
   // Keep this tab's ownership and clocks, never the other tab's recorder.
   const { origin, edited, liveNoteIds } = mine.recorder;
-  if (take && (!edited || !liveNoteIds?.length) && (origin === "kept" || origin === "library")) {
+  if (take && take.shelf !== "kept" && (origin === "kept" || origin === "library")) {
     const local = mine.phrases.find(phrase => phrase.id === take.id);
-    if (local && local.notes !== take.notes) {
+    if (local && local !== take) {
       const ids = new Set(local.notes.map(note => note.id));
       const added = take.notes.some(note => !ids.has(note.id));
-      if (local.notes.length !== take.notes.length || added) {
-        // Before the first remap there is no snapshot to distinguish the
-        // loaded material from a new remote performance. Keep that boundary
-        // without adopting another desk's recorder or aliasing its live notes.
-        if (added && !take.modeBase && take.shelf !== "kept") {
-          take.modeBase = {
-            context: { ...local.context, shape: { ...local.context.shape } },
-            notes: local.notes.map(note => cloneNote(toRaw(note))),
-          };
-        }
+      // Retirement clears the other desk's snapshot, but this desk is
+      // still open. Keep the original pitches of surviving loaded notes.
+      // Before the first remap the loaded copy itself supplies that base.
+      if (!take.modeBase && (local.modeBase || added)) {
+        const base = local.modeBase ?? local;
+        const remaining = new Set(take.notes.map(note => note.id));
+        take.modeBase = {
+          context: { ...base.context, shape: { ...base.context.shape } },
+          notes: base.notes.filter(note => remaining.has(note.id)).map(note => cloneNote(toRaw(note))),
+        };
+      }
+      if ((!edited || !liveNoteIds?.length) && (local.notes.length !== take.notes.length || added)) {
         // Remote Undo can shorten the loaded material again. The local
         // live session, if any, still owns its own base duration.
         book.recorder = { ...mine.recorder, edited: true,

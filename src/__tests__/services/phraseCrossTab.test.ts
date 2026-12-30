@@ -166,7 +166,14 @@ describe("two tabs, one shelf", () => {
     expect(ids(stored())).toEqual(expect.arrayContaining(["a1", "b1"]));
   });
 
-  it.each([false, true])("retains another tab's edit on a shared Kept copy (remapped=%s)", (remap) => {
+  const sharedCopies = [
+    { remap: false, writerLeft: false, replace: false },
+    { remap: true, writerLeft: false, replace: false },
+    { remap: false, writerLeft: true, replace: false },
+    { remap: true, writerLeft: true, replace: false },
+    { remap: false, writerLeft: false, replace: true },
+  ];
+  it.each(sharedCopies)("retains another tab's edit on a shared Kept copy %j", ({ remap, writerLeft, replace }) => {
     const a = openTab();
     const held = new Map();
     const play = (noteId: string, wallTime: number, live = context) => {
@@ -187,14 +194,30 @@ describe("two tabs, one shelf", () => {
     const b = openTab();
     expect(b.state.book.takeId).toBe(copy.id);
     expect(b.state.book.recorder.edited).toBe(false);
+    const removed = replace ? undoLastNote(a.state.book) : null;
     play("added", NOW + 800, live);
     a.save();
     b.hear();
+    if (replace) {
+      expect(getTake(b.state.book).notes.map(note => note.id)).not.toContain(removed!.id);
+      expect(undoLastNote(b.state.book)?.note).toBe("F4");
+      expect(followControls(b.state.book, held, { ...context, key: "D" })).toBe(true);
+      expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["D4", "D4"]);
+      return;
+    }
     expect(getTake(b.state.book).notes).toHaveLength(4);
     expect(b.state.book.recorder).toMatchObject({
       edited: true, liveNoteIds: [], wallOrigin: null, lastReleaseWall: null,
       baseDuration: getTake(b.state.book).duration,
     });
+    if (writerLeft) {
+      b.save();
+      a.hear();
+      closeTake(a.state.book, NOW + 950, context, undefined, undefined, "navigate");
+      a.save();
+      b.hear();
+      expect(getTake(b.state.book).id).toBe(copy.id);
+    }
     if (remap) {
       const before = getTake(b.state.book).notes.map(note => note.id);
       expect(followControls(b.state.book, new Map(), context)).toBe(false);

@@ -1,5 +1,6 @@
 <template>
-  <main class="stage-page focused-page guide-paper--cobalt" :class="{ 'stage-page--focused': focused }">
+  <StageLetteringComparison v-if="compareLettering" />
+  <main v-else class="stage-page focused-page guide-paper--cobalt" :class="{ 'stage-page--focused': focused }">
     <StageSpecimenCanvas
       ref="stageCanvas"
       :signal="effectiveSignal"
@@ -105,12 +106,14 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
+import StageLetteringComparison from "./stage/StageLetteringComparison.vue";
 import StageSpecimenCanvas from "./stage/StageSpecimenCanvas.vue";
 import FocusedPoster from "./focused/FocusedPoster.vue";
 import "./focused/focused-page.css";
 import type { StageSpecimenSignal } from "./stage/stageSpecimenAudio";
 import type { HarmonicGeometryMode } from "@/types/visual";
 
+const compareLettering = new URLSearchParams(window.location.search).get("lettering") === "compare";
 const signal = ref<StageSpecimenSignal>("phrase");
 const audioState = ref<"waiting" | "starting" | "started" | "failed">("waiting");
 const relationship = ref<HarmonicGeometryMode>("web");

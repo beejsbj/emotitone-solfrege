@@ -52,7 +52,7 @@ Every name, syllable, interval, chord symbol and colour on screen is a cue, and 
 | Surfaces | Brand Logo, Loading Screen, the style guide, moments of identity | Keyboard, CodeStrip Bar, Control Bar, Drawers, PatternReel, top menus, Stage |
 | Feel | Loud, tilted, layered, handmade | Contrasty, precise, tactile, alive under the finger |
 
-**Brand colour stays out of the playing zone.** The Instrument Picker’s error panel retains the local warm status tint recorded in the [token inventory](DESIGN_SYSTEM_TRACKER.md). The Code Strip’s existing initialisation error tint remains in the [lint baseline](../../lint/designLawBaseline.json). A baseline entry grants no general colour exception.
+**Brand decoration stays out of the playing zone.** The [Tracker](DESIGN_SYSTEM_TRACKER.md) records two local error treatments, the Instrument Picker’s warm panel tint (token inventory) and the MIDI status LED’s Tomato error state (final adoption audit, 2026-09-28). The Code Strip’s existing initialisation error tint remains in the [lint baseline](../../lint/designLawBaseline.json). A baseline entry grants no general colour exception.
 
 **The seam: hardware with paper stuck on it.** In Burooj's words, the stage is hardware, and stickers and cut pieces are planted or stamped on top of it.
 
@@ -113,7 +113,7 @@ The playing zone is part hardware, part software. Some units ship in paired edit
 
 Ask these in order:
 
-1. **Which zone is it in?** If it's the playing zone, is it chassis (hardware) or applied paper (cut)? Apart from the picker’s existing error tint, are its colours limited to Ink, Ivory, Brass (hardware, including the Brass Tabs chip), or the music?
+1. **Which zone is it in?** If it's the playing zone, is it chassis (hardware) or applied paper (cut)? Apart from the picker and MIDI error states in §3, are its colours limited to Ink, Ivory, Brass (hardware, including the Brass Tabs chip), or the music?
 2. Is Brass used only for a master or an instrument part?
 3. Is every outline intentional grammar?
 4. In the playing zone, does its light or motion answer sound or touch?

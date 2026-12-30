@@ -260,8 +260,19 @@ export const useMusicStore = defineStore(
       if (tonal.midi == null || !tonal.freq) return null;
       const solfegeIndex = currentScaleNotes.value.indexOf(parsed.noteName);
       // Read through the reactive singleton; caching its raw context here would stale live-input cues.
-      const solfege = pitchSolfegeData(parsed.noteName, { tonic: musicTheory.getCurrentKey(), mode: musicTheory.getCurrentMode() }, visualConfigStore.laBasedMinor);
+      const context = getCurrentNoteContext();
+      const solfege = pitchSolfegeData(parsed.noteName, { tonic: context.key, mode: context.mode }, visualConfigStore.laBasedMinor);
       if (!solfege) return null;
+      const snapshot = {
+        noteName: exactName,
+        frequency: tonal.freq,
+        octave: parsed.octave,
+        keyboardOctave: solfegeIndex === -1 ? parsed.octave : getBaseOctave(parsed.noteName, parsed.octave),
+        solfegeIndex,
+        pitchClassIndex: CHROMATIC_NOTES.indexOf(parsed.noteName),
+        solfege,
+        ...context,
+      };
       // A sleeping/interrupted graph (or route rebuild) must finish before the
       // renderer is selected or the input is submitted. Keep running input sync.
       const selectionEpoch = instrumentStore.selectionEpoch;
@@ -282,16 +293,7 @@ export const useMusicStore = defineStore(
       if (isCancelled() || instrumentStore.isInteractionLocked || instrumentStore.selectionEpoch !== selectionEpoch) return null;
       const owner = `held_${storeId}_${++heldCounter}`;
       const held: HeldPitch = {
-        snapshot: {
-          noteName: exactName,
-          frequency: tonal.freq,
-          octave: parsed.octave,
-          keyboardOctave: solfegeIndex === -1 ? parsed.octave : getBaseOctave(parsed.noteName, parsed.octave),
-          solfegeIndex,
-          pitchClassIndex: CHROMATIC_NOTES.indexOf(parsed.noteName),
-          solfege,
-          ...getCurrentNoteContext(),
-        },
+        snapshot,
         instrument: instrumentStore.currentInstrument,
         shape: instrumentStore.shape,
         velocity,

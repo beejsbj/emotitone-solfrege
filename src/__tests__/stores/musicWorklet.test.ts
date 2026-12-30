@@ -186,6 +186,45 @@ describe("music store production worklet integration", () => {
     await music.releaseNote(owner!);
   });
 
+  function suspendUntilResumed() {
+    Object.defineProperty(context, "state", { configurable: true, value: "suspended" });
+    let resume!: () => void;
+    context.resume = () => new Promise<void>(resolve => { resume = () => {
+      Object.defineProperty(context, "state", { value: "running" }); resolve();
+    }; });
+    return () => resume();
+  }
+
+  it.each(["exact", "degree"])("keeps the %s pitch identity from before recovery", async input => {
+    const music = useMusicStore(); const phrases = recorder();
+    music.setKey("C"); music.setMode("major");
+    const resume = suspendUntilResumed();
+    const pending = input === "exact" ? music.attackExactPitch("C4") : music.attackNoteWithOctave(0, 4);
+    expect(worklet.engine.press).not.toHaveBeenCalled();
+    music.setKey("D"); music.setMode("minor");
+    resume();
+    const owner = await pending;
+    expect(worklet.engine.press).toHaveBeenCalledWith(owner, [{ pitch: 60, instrumentId: "piano" }]);
+    worklet.listener!.onEvent(event(owner!, "delayed", "attack", 12));
+    expect(events("note-played")[0]).toMatchObject({
+      noteName: "C4", key: "C", mode: "major", keyboardOctave: 4,
+      solfegeIndex: 0, solfege: { name: "Do" }, isBorrowed: false,
+    });
+    worklet.listener!.onEvent(event(owner!, "delayed", "release", 12.1));
+    expect(phrases.take.context).toMatchObject({ key: "C", mode: "major" });
+    expect(phrases.takeNotes).toMatchObject([{ note: "C4", scaleDegree: 1, scaleIndex: 0, isBorrowed: false }]);
+    await music.releaseNote(owner!);
+  });
+
+  it("drops a pending attack when the instrument changes during recovery", async () => {
+    const resume = suspendUntilResumed();
+    const pending = useMusicStore().attackExactPitch("C4");
+    useInstrumentStore().fallBackToSynth();
+    resume();
+    expect(await pending).toBeNull();
+    expect(worklet.engine.press).not.toHaveBeenCalled();
+  });
+
   it("drops an input released while recovery is pending", async () => {
     Object.defineProperty(context, "state", { configurable: true, value: "interrupted" });
     let finish!: () => void;

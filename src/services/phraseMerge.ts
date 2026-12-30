@@ -302,12 +302,12 @@ export function mergePhraseStates(
     const local = mine.phrases.find(phrase => phrase.id === take.id);
     if (local && local !== take) {
       const ids = new Set(local.notes.map(note => note.id));
-      const added = take.notes.some(note => !ids.has(note.id));
+      const changed = local.notes.length !== take.notes.length || take.notes.some(note => !ids.has(note.id));
       // Retirement clears the other desk's snapshot, but this desk is
       // still open. Keep the original pitches of surviving loaded notes.
       // Before the first remap the loaded copy itself supplies that base.
       const incoming = other.book.phrases.find(phrase => phrase.id === take.id)?.modeBase;
-      const snapshot = take.modeBase ?? local.modeBase ?? incoming ?? (added ? local : undefined);
+      const snapshot = take.modeBase ?? local.modeBase ?? incoming ?? (changed ? local : undefined);
       if (snapshot) {
         // Edits beat concurrent Undo in the note merge. If the edited
         // note survived, recover its source from the desk that kept it.
@@ -330,7 +330,7 @@ export function mergePhraseStates(
           };
         }
       }
-      if ((!edited || !liveNoteIds?.length) && (local.notes.length !== take.notes.length || added)) {
+      if ((!edited || !liveNoteIds?.length) && changed) {
         // Remote Undo can shorten the loaded material again. The local
         // live session, if any, still owns its own base duration.
         book.recorder = { ...mine.recorder, edited: true,

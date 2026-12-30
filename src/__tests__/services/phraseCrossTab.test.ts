@@ -302,6 +302,23 @@ describe("two tabs, one shelf", () => {
     return { a, held };
   }
 
+  it("restores surviving pitches after a remote Undo and navigation before sync", () => {
+    const { a, held } = openFourthCopy();
+    a.save();
+    const b = openTab();
+    const id = getTake(b.state.book).id;
+    expect(followControls(a.state.book, held, { ...context, mode: "major pentatonic" })).toBe(true);
+    expect(undoLastNote(a.state.book)).toBeTruthy();
+    closeTake(a.state.book, NOW + 800, context, undefined, undefined, "navigate");
+    a.save();
+    b.hear();
+    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["E4", "E4"]);
+    expect(followControls(b.state.book, held, context)).toBe(true);
+    closeTake(b.state.book, NOW + 900, context, undefined, undefined, "navigate");
+    b.save();
+    expect(find(openTab().state, id)?.notes.map(note => note.note)).toEqual(["F4", "F4"]);
+  });
+
   it.each([false, true])("restores a note when a concurrent remap beats Undo (snapshot %s)", (captured) => {
     const { a, held } = openFourthCopy();
     if (captured) expect(followControls(a.state.book, held, { ...context, key: "D" })).toBe(true);

@@ -139,7 +139,7 @@ const vLettering: ObjectDirective<HTMLCanvasElement, ReturnType<typeof sample>> 
 }
 
 .lettering a { color: var(--guide-paper-text); }
-.lettering h1 { color: var(--ivory); }
+.lettering h1 { color: var(--ivory); margin-bottom: var(--s-4); }
 .lettering header p + p { margin-top: var(--s-3); }
 
 .lettering__groups {

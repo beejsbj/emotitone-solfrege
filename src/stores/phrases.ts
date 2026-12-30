@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef } from "vue";
 import { useInstrumentStore } from "@/stores/instrument";
 import { useKeyboardDrawerStore } from "@/stores/keyboardDrawer";
 import { useMusicStore } from "@/stores/music";
@@ -39,6 +39,7 @@ import { createPhrasePersistence, encodedPhraseBytes, shelfOverBudget } from "@/
 import { installPhraseBackupConsole } from "@/services/phraseBackups";
 import { createDeskClaims } from "@/services/deskClaims";
 import type { ChromaticNote, MusicalMode } from "@/types/music";
+import type { PatternNote } from "@/types/patterns";
 import type { HeldNote, Phrase, PhraseBook, PhraseBookConfig, PhraseContext } from "@/types/phrases";
 
 const LEGACY_STORAGE_KEY = "patterns";
@@ -118,6 +119,51 @@ function onWorkingSound(book: PhraseBook): PhraseBook {
     if (instrument !== take.context.instrument) take.context = { ...take.context, instrument };
   }
   return book;
+}
+
+/**
+ * Keep deep autosave for in-place edits, without reading every field of every
+ * recorded note on each release. Vue invalidates a note's revision only when
+ * that note changes. Key by object so a replacement with the same id is fresh.
+ * The revisions are only watched, never written to storage.
+ */
+function createBookWatchSource() {
+  const revisions = new WeakMap<PatternNote, ComputedRef<number>>();
+
+  function noteRevision(note: PatternNote): number {
+    // Older saved arrays can contain primitives. Only objects have nested edits to watch.
+    if (note === null || typeof note !== "object") return 0;
+    let revision = revisions.get(note);
+    if (!revision) {
+      revision = computed<number>((previous = 0) => {
+        trackFields(note);
+        return previous + 1;
+      });
+      revisions.set(note, revision);
+    }
+    return revision.value;
+  }
+
+  // Notes contain plain data, including nested articulation and movement curves.
+  function trackFields(value: unknown, seen = new Set<object>()): void {
+    if (!value || typeof value !== "object" || seen.has(value)) return;
+    seen.add(value);
+    const fields = Array.isArray(value) ? value : Object.values(value);
+    for (const field of fields) trackFields(field, seen);
+  }
+
+  return (book: PhraseBook) => ({
+    ...book,
+    // Iterate ids in bulk so Vue tracks changes to the list in one dependency.
+    recorder: Array.isArray(book.recorder.liveNoteIds)
+      ? { ...book.recorder, liveNoteIds: [...book.recorder.liveNoteIds] }
+      : book.recorder,
+    phrases: book.phrases.map(({ notes, modeBase, ...phrase }) => ({
+      ...phrase,
+      notes: notes.map(noteRevision),
+      modeBase: modeBase && { ...modeBase, notes: modeBase.notes.map(noteRevision) },
+    })),
+  });
 }
 
 export const usePhrasesStore = defineStore(
@@ -247,7 +293,8 @@ export const usePhrasesStore = defineStore(
         .filter((phrase) => phrase.shelf === "recent" && !protectedIds.has(phrase.id) && !inLoops.has(phrase.id))
         .sort((a, b) => (a.closedAt ?? a.createdAt) - (b.closedAt ?? b.createdAt));
     });
-    watch([book, isRecordingEnabled], () => persistence.save(savedState()), { deep: true });
+    const watchBook = createBookWatchSource();
+    watch([() => watchBook(book.value), isRecordingEnabled], () => persistence.save(savedState()), { deep: true });
     if (typeof window !== "undefined") installPhraseBackupConsole(window);
     // Pressed-but-unreleased notes. Transient; `heldCount` makes it observable.
     const held = new Map<string, HeldNote>();

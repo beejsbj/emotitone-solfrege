@@ -300,7 +300,17 @@ export function mergePhraseStates(
     const local = mine.phrases.find(phrase => phrase.id === take.id);
     if (local && local.notes !== take.notes) {
       const ids = new Set(local.notes.map(note => note.id));
-      if (local.notes.length !== take.notes.length || take.notes.some(note => !ids.has(note.id))) {
+      const added = take.notes.some(note => !ids.has(note.id));
+      if (local.notes.length !== take.notes.length || added) {
+        // Before the first remap there is no snapshot to distinguish the
+        // loaded material from a new remote performance. Keep that boundary
+        // without adopting another desk's recorder or aliasing its live notes.
+        if (added && !take.modeBase && take.shelf !== "kept") {
+          take.modeBase = {
+            context: { ...local.context, shape: { ...local.context.shape } },
+            notes: local.notes.map(note => cloneNote(toRaw(note))),
+          };
+        }
         // Remote Undo can shorten the loaded material again. The local
         // live session, if any, still owns its own base duration.
         book.recorder = { ...mine.recorder, edited: true,

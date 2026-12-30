@@ -171,7 +171,10 @@ describe("two tabs, one shelf", () => {
     const held = new Map();
     const play = (noteId: string, wallTime: number, live = context) => {
       pressNote(a.state.book, held, {
-        noteId, wallTime, context: live, note: live.key === "D" ? "D4" : "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
+        noteId, wallTime, context: live, octave: 4,
+        ...(noteId === "added" && !remap
+          ? { note: "F4", scaleDegree: 4, scaleIndex: 3 }
+          : { note: live.key === "D" ? "D4" : "C4", scaleDegree: 1, scaleIndex: 0 }),
       });
       releaseNote(a.state.book, held, noteId, wallTime + 100);
     };
@@ -197,12 +200,16 @@ describe("two tabs, one shelf", () => {
       expect(followControls(b.state.book, new Map(), context)).toBe(false);
       expect(getTake(b.state.book).context.key).toBe("D");
       expect(getTake(b.state.book).notes.map(note => note.id)).toEqual(before);
+    } else {
+      expect(followControls(b.state.book, new Map(), { ...context, mode: "major pentatonic" })).toBe(false);
     }
     closeTake(b.state.book, NOW + 1000, context, undefined, undefined, "navigate");
     b.save();
     expect(find(stored(), source)?.notes).toHaveLength(3);
     expect(find(stored(), copy.id)?.shelf).toBe("recent");
-    expect(find(openTab().state, copy.id)?.notes).toHaveLength(4);
+    const reloaded = find(openTab().state, copy.id)!.notes;
+    expect(reloaded).toHaveLength(4);
+    expect(reloaded[3].note).toBe(remap ? "D4" : "F4");
   });
 
   it("keeps the original pitch after another tab undoes a different remapped note", () => {

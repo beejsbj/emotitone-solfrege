@@ -10,6 +10,7 @@ import {
   type MicrophoneCapture,
 } from "@/services/microphoneCapture";
 import { useInstrumentStore } from "@/stores/instrument";
+import { useKeyboardDrawerStore } from "@/stores/keyboardDrawer";
 import { useMusicStore } from "@/stores/music";
 import { usePhrasesStore } from "@/stores/phrases";
 import { useVisualConfigStore } from "@/stores/visualConfig";
@@ -28,6 +29,7 @@ export const HUMMING_RECORDING_LIMIT_SECONDS = 60;
 const COUNTDOWN_REFRESH_MS = 250;
 
 export function useHummingCapture() {
+  const keyboardStore = useKeyboardDrawerStore();
   const musicStore = useMusicStore();
   const instrumentStore = useInstrumentStore();
   const phrasesStore = usePhrasesStore();
@@ -60,6 +62,7 @@ export function useHummingCapture() {
   let requestController: AbortController | null = null;
   let generation = 0;
   let captureContext: {
+    octave: number;
     key: ChromaticNote;
     mode: MusicalMode;
     instrument: string;
@@ -114,6 +117,7 @@ export function useHummingCapture() {
     status.value = "requesting";
     remainingSeconds.value = HUMMING_RECORDING_LIMIT_SECONDS;
     captureContext = {
+      octave: keyboardStore.keyboardConfig.mainOctave,
       key: musicStore.currentKey as ChromaticNote,
       mode: musicStore.currentMode as MusicalMode,
       instrument: instrumentStore.currentInstrument,
@@ -157,7 +161,7 @@ export function useHummingCapture() {
     clearRecordingTimers();
     const activeSession = session;
     const activeGeneration = generation;
-    const activeContext = captureContext;
+    const { octave, ...activeContext } = captureContext;
     session = null;
     stageBridge?.stop();
     stageBridge = null;
@@ -188,7 +192,7 @@ export function useHummingCapture() {
 
       // Notes played during the capture are already in the take; opening
       // the first capture sends that take to Recent rather than dropping it.
-      const importedIds = phrasesStore.importPhrases(candidates, activeContext);
+      const importedIds = phrasesStore.importPhrases(candidates, { ...activeContext, octave });
       takePatternIds.value = importedIds;
       takeLabels.value = candidates.map((candidate) => {
         const takeNumber = candidate.source?.takeNumber;

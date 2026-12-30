@@ -5,6 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { useHummingCapture } from "@/composables/useHummingCapture";
 import HummingCaptureTransport from "@/components/humming/HummingCaptureTransport.vue";
 import { usePhrasesStore } from "@/stores/phrases";
+import { useKeyboardDrawerStore } from "@/stores/keyboardDrawer";
+import { useInstrumentStore } from "@/stores/instrument";
+import { useVisualConfigStore } from "@/stores/visualConfig";
 import { useMusicStore } from "@/stores/music";
 
 const audio = vi.hoisted(() => ({ release: vi.fn(async () => undefined), stopMonitor: vi.fn(async () => undefined) }));
@@ -31,7 +34,9 @@ describe("humming recording deadline", () => {
     vi.clearAllMocks();
   });
 
-  it.each([false, true])("keeps the take after the deadline or backgrounding (hidden=%s)", async (hidden) => {
+  it.each([
+    [false, "unchanged"], [true, "unchanged"], [false, "register"], [false, "octave"], [false, "controls"],
+  ] as const)("keeps the take after the deadline or backgrounding (hidden=%s, edits=%s)", async (hidden, edits) => {
     vi.useFakeTimers();
     let recorder!: FakeRecorder;
     class FakeRecorder {
@@ -48,9 +53,12 @@ describe("humming recording deadline", () => {
       }
     }
     vi.stubGlobal("MediaRecorder", FakeRecorder);
+    let finishAnalysis!: () => void;
+    const pending = new Promise<void>((resolve) => { finishAnalysis = resolve; });
     const uploads: Blob[] = [];
     vi.stubGlobal("fetch", async (_url: string, options: { body: Blob }) => {
       uploads.push(options.body as Blob);
+      await pending;
       return new Response(JSON.stringify({
         schema_version: 1, product: "Melograph", tracker: "praat-ac",
         duration_seconds: 60, frames: [], takes: [], warnings: [], strudel: "", strudel_midi: "",
@@ -66,6 +74,12 @@ describe("humming recording deadline", () => {
     const music = useMusicStore();
     music.currentKey = "C";
     music.currentMode = "major";
+    const keyboard = useKeyboardDrawerStore();
+    if (edits !== "unchanged") keyboard.setMainOctave(3);
+    const instrument = useInstrumentStore();
+    const initialInstrument = instrument.currentInstrument;
+    const visual = useVisualConfigStore();
+    const initialBpm = visual.config.codeStrip.bpm;
     const phrases = usePhrasesStore();
     const Host = defineComponent({
       setup() {
@@ -115,6 +129,29 @@ describe("humming recording deadline", () => {
       expect(uploads[0].size).toBeGreaterThan(0);
       expect(audio.stopMonitor).toHaveBeenCalledTimes(1);
       expect(audio.release).toHaveBeenCalledTimes(1);
+      expect(wrapper.get('[role="status"]').text()).toContain("Analyzing");
+      if (edits === "octave") keyboard.setMainOctave(5);
+      if (edits === "controls") {
+        music.setKey("D");
+        music.setMode("dorian");
+        visual.updateConfig("codeStrip", { bpm: 92 });
+        instrument.currentInstrument = "gm_flute";
+      }
+      finishAnalysis();
+      await flushPromises();
+      expect(phrases.take.context).toMatchObject({
+        key: "C", mode: "major", bpm: initialBpm, instrument: initialInstrument, octave: 4,
+      });
+      expect(keyboard.keyboardConfig.mainOctave).toBe(edits === "octave" ? 5 : edits === "controls" ? 3 : 4);
+      if (edits === "controls") {
+        expect(music.currentKey).toBe("D");
+        expect(music.currentMode).toBe("dorian");
+        expect(visual.config.codeStrip.bpm).toBe(92);
+        expect(instrument.currentInstrument).toBe("gm_flute");
+      }
+      // The three scenarios with a changed octave or tempo also schedule
+      // a debounced settings write. Keep the original timer checks immediate.
+      if (edits !== "unchanged") await vi.advanceTimersByTimeAsync(500);
       expect(phrases.take.notes).toEqual([expect.objectContaining({
         note: "C4", pressTime: 0, releaseTime: 1000, velocity: 0.7,
       })]);

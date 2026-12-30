@@ -302,25 +302,37 @@ describe("two tabs, one shelf", () => {
     return { a, held };
   }
 
-  it.each(["writer", "both", "extra"])("keeps retired pitches after Undo before sync (%s)", (undo) => {
+  it.each([
+    { localUndo: false, extra: false, remoteUndo: true },
+    { localUndo: true, extra: false, remoteUndo: true },
+    { localUndo: false, extra: true, remoteUndo: true },
+    { localUndo: true, extra: true, remoteUndo: true },
+    { localUndo: true, extra: true, remoteUndo: false },
+    { localUndo: false, extra: true, remoteUndo: true, reopen: true },
+  ])("keeps retired pitches after Undo before sync %j", ({ localUndo, extra, remoteUndo, reopen }) => {
     const { a, held } = openFourthCopy();
     a.save();
     const b = openTab();
     const id = getTake(b.state.book).id;
     const live = { ...context, mode: "major pentatonic" } as const;
     expect(followControls(a.state.book, held, live)).toBe(true);
-    if (undo === "both") expect(undoLastNote(b.state.book)).toBeTruthy();
-    if (undo === "extra") {
+    if (localUndo) expect(undoLastNote(b.state.book)).toBeTruthy();
+    if (extra) {
       pressNote(a.state.book, held, {
         noteId: "extra", wallTime: NOW + 800, context: live, note: "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
       });
       releaseNote(a.state.book, held, "extra", NOW + 900);
     }
-    expect(undoLastNote(a.state.book)).toBeTruthy();
+    if (remoteUndo) expect(undoLastNote(a.state.book)).toBeTruthy();
     closeTake(a.state.book, NOW + 1000, context, undefined, undefined, "navigate");
     a.save();
+    if (reopen) {
+      expect(openPhrase(a.state.book, id, [], NOW + 1050)).toBeTruthy();
+      a.save();
+    }
     b.hear();
-    const pitches = undo === "extra" ? ["E4", "E4", "E4"] : ["E4", "E4"];
+    if (!remoteUndo) expect(undoLastNote(b.state.book)?.note).toBe("C4");
+    const pitches = extra ? ["E4", "E4", "E4"] : ["E4", "E4"];
     expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(pitches);
     expect(followControls(b.state.book, held, context)).toBe(true);
     closeTake(b.state.book, NOW + 1100, context, undefined, undefined, "navigate");

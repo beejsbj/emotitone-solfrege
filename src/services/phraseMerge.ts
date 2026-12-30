@@ -304,8 +304,9 @@ export function mergePhraseStates(
       const ids = new Set(local.notes.map(note => note.id));
       // Recent is already a saved edit, even if both desks undid the
       // same note or recording and Undo left the original IDs in place.
-      const changed = take.shelf === "recent" || local.notes.length !== take.notes.length
-        || take.notes.some(note => !ids.has(note.id));
+      // Reopening Recent moves it to the desk but retains closedAt.
+      const changed = take.shelf === "recent" || take.closedAt !== undefined
+        || local.notes.length !== take.notes.length || take.notes.some(note => !ids.has(note.id));
       // Retirement clears the other desk's snapshot, but this desk is
       // still open. Keep the original pitches of surviving loaded notes.
       // Before the first remap the loaded copy itself supplies that base.
@@ -315,7 +316,12 @@ export function mergePhraseStates(
         // Edits beat concurrent Undo in the note merge. If the edited
         // note survived, recover its source from the desk that kept it.
         const originals = new Map(snapshot.notes.map(note => [note.id, note]));
-        for (const source of [local.modeBase, incoming]) {
+        // Undo here plus retirement there can remove both snapshots.
+        // The last agreed unedited fork still has the original pitches.
+        const agreed = before?.book.phrases.find(phrase => phrase.id === take.id);
+        const loaded = agreed?.modeBase ?? (before?.book.takeId === take.id
+          && before.book.recorder?.edited === false ? agreed : undefined);
+        for (const source of [local.modeBase, incoming, loaded]) {
           if (!source || source === snapshot || !sameJson(source.context, snapshot.context)) continue;
           for (const note of source.notes) if (!originals.has(note.id)) originals.set(note.id, note);
         }

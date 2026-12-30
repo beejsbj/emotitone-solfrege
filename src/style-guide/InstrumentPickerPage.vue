@@ -1,14 +1,11 @@
 <template>
-  <InstrumentSelector
-    :current-instrument="currentInstrument"
-    :on-select-instrument="selectInstrument"
-  />
+  <InstrumentSelector :source="source" />
 
   <main class="picker-page focused-page guide-paper--cobalt">
     <FocusedPoster layer="compositions" unit-id="instrument-picker" kicker="Focused page · live composition" title="Instrument Picker">
       <p>
-        The real production picker, mounted in isolation. Open the Instrument handle at the top left
-        to inspect its live library, search, banks, and selection states.
+        Open the Instrument handle at the top left. Choose a dimmed sound to watch it warm up.
+        This local library simulates loading and keeps your settings unchanged.
       </p>
     </FocusedPoster>
 
@@ -36,7 +33,7 @@
 
         <dl class="focused-facts">
           <div><dt>Headings</dt><dd>The panel title sits on a leaning Ivory highlight band; its current bank and group labels use embossed Ink tape, with readable counts beside them.</dd></div>
-          <div><dt>Available</dt><dd>Ivory outline Sticker; the default library texture.</dd></div>
+          <div><dt>Ready</dt><dd>Ivory outline Stickers appear ahead of cold sounds.</dd></div>
           <div><dt>Cold</dt><dd>The same outline Sticker dimmed, without inventing another surface.</dd></div>
           <div><dt>Current</dt><dd>Filled Ivory Sticker; selection is the strongest stable event.</dd></div>
           <div><dt>Warming</dt><dd>Filled Ivory Sticker held with the current/ready sounds while the progress banner names the load.</dd></div>
@@ -60,18 +57,74 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import Sticker from "@/components/primatives/Sticker";
 import FocusedPoster from "./focused/FocusedPoster.vue";
 import "./focused/focused-page.css";
 import InstrumentSelector from "../components/InstrumentSelector.vue";
 import { DEFAULT_INSTRUMENT } from "../data/instruments";
+import { getLiveArticulation } from "@/services/liveArticulation";
+import { NEUTRAL_SHAPE } from "@/services/shape";
+import type { InstrumentSelectionResult, SynthControls } from "@/stores/instrument";
 
 const currentInstrument = ref(DEFAULT_INSTRUMENT);
+const warmingInstrument = ref<string | null>(null);
+const ready = reactive(new Set([DEFAULT_INSTRUMENT, "sine", "square", "sawtooth", "piano", "vibraphone"]));
+const shapes = reactive(new Map<string, SynthControls>());
+const synthControls = computed(() => {
+  const { attack, release } = getLiveArticulation(currentInstrument.value);
+  return shapes.get(currentInstrument.value) ?? { ...NEUTRAL_SHAPE, attack, release };
+});
 
-function selectInstrument(instrumentId: string) {
-  currentInstrument.value = instrumentId;
+// Only the local loading delay is simulated. The picker owns classification,
+// ordering, the warmup banner and when a completed selection closes the drawer.
+let cancelWarmup: (() => void) | undefined;
+onBeforeUnmount(() => cancelWarmup?.());
+
+async function setInstrument(instrument: string): Promise<InstrumentSelectionResult> {
+  cancelWarmup?.();
+  currentInstrument.value = instrument;
+  if (ready.has(instrument)) return { status: "ready", instrument };
+
+  warmingInstrument.value = instrument;
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(() => {
+      ready.add(instrument);
+      warmingInstrument.value = null;
+      cancelWarmup = undefined;
+      resolve({ status: "ready", instrument });
+    }, 2000);
+    cancelWarmup = () => {
+      window.clearTimeout(timer);
+      warmingInstrument.value = null;
+      cancelWarmup = undefined;
+      resolve({ status: "superseded", instrument });
+    };
+  });
 }
+
+const source = reactive({
+  sounds: [
+    ...ready, "gm_pad_warm", "gm_lead_1_square", "gm_harpsichord", "marimba", "harp",
+    "organ_full", "gm_flute", "gm_acoustic_guitar_nylon",
+  ],
+  currentInstrument,
+  warmingInstrument,
+  warmupMessage: "Preparing instrument...",
+  lastWarmupError: null,
+  lastWarmupErrorInstrument: null,
+  isInteractionLocked: computed(() => warmingInstrument.value !== null),
+  isInstrumentReady: (name: string) => ready.has(name),
+  isInstrumentWarming: (name: string) => warmingInstrument.value === name,
+  setInstrument,
+  synthControls,
+  setSynthControl(key: keyof SynthControls, value: number) {
+    shapes.set(currentInstrument.value, { ...synthControls.value, [key]: value });
+  },
+  resetSynthControls() {
+    shapes.delete(currentInstrument.value);
+  },
+});
 </script>
 
 <style scoped>

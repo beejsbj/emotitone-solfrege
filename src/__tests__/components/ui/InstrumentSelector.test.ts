@@ -3,6 +3,9 @@ import { nextTick, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { createTestWrapper } from '../../helpers/test-utils'
 import InstrumentSelector from '@/components/InstrumentSelector.vue'
+import InstrumentPickerPage from '@/style-guide/InstrumentPickerPage.vue'
+import { useInstrumentStore } from '@/stores/instrument'
+import { ensureSoundfontCatalog } from '@/services/audioEngine'
 import Knob from '@/components/primatives/Knob/index.vue'
 import instrumentSelectorSource from '@/components/InstrumentSelector.vue?raw'
 
@@ -38,7 +41,7 @@ const instrumentStore = vi.hoisted(() => {
 const getRegisteredSounds = vi.hoisted(() => vi.fn(() => ['triangle', 'gm_trumpet', 'vibraphone', 'piano']))
 
 vi.mock('@/stores/instrument', () => ({
-  useInstrumentStore: () => instrumentStore,
+  useInstrumentStore: vi.fn(() => instrumentStore),
 }))
 
 vi.mock('@/services/audioEngine', () => ({
@@ -577,5 +580,75 @@ describe('InstrumentSelector.vue', () => {
     await flushPromises()
     expect(wrapper.get('[data-testid="instrument-tab-shape"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.find('[data-testid="sound-shape"]').exists()).toBe(true)
+  })
+})
+
+describe('focused Instrument Picker guide', () => {
+  let page: ReturnType<typeof createTestWrapper>
+  const option = (sound: string) => page.get(`[data-testid="instrument-option-${sound}"]`)
+  const order = () => page.findAll('[data-testid^="instrument-option-"]').map(choice => choice.attributes('data-state'))
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('The guide must stay offline')))
+    page = createTestWrapper(InstrumentPickerPage)
+    await nextTick()
+  })
+
+  afterEach(() => {
+    page.unmount()
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('orders the real choices by readiness and finishes a local warmup before closing', async () => {
+    const picker = page.getComponent(InstrumentSelector)
+    expect(order()).toEqual(['selected', 'ready', 'ready', 'ready', 'cold', 'cold'])
+    expect(option('triangle').attributes('aria-pressed')).toBe('true')
+    expect(option('sine').attributes('aria-label')).toBe('sine, ready')
+    const cold = option('gm_pad_warm')
+    expect(cold.attributes('aria-label')).toBe('pad_warm, cold')
+    expect(cold.get('.sticker').classes()).toContain('sticker--outline')
+
+    await cold.trigger('click')
+    expect(order()[0]).toBe('warming')
+    expect(cold.attributes('disabled')).toBeDefined()
+    expect(cold.get('.sticker').classes()).toContain('sticker--fill')
+    expect(page.get('[data-testid="instrument-warmup-banner"]').text()).toContain('pad_warm')
+    expect(picker.emitted('close')).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(page.find('[data-testid="instrument-warmup-banner"]').exists()).toBe(false)
+    expect(cold.attributes('aria-pressed')).toBe('true')
+    expect(picker.emitted('close')).toHaveLength(1)
+    await option('triangle').trigger('click')
+    expect(cold.attributes('data-state')).toBe('ready')
+    expect(order()).toEqual(['selected', 'ready', 'ready', 'ready', 'ready', 'cold'])
+    expect(useInstrumentStore).not.toHaveBeenCalled()
+    expect(ensureSoundfontCatalog).not.toHaveBeenCalled()
+    expect(getRegisteredSounds).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('supersedes a warming choice and keeps Shape edits and reset local', async () => {
+    await option('gm_pad_warm').trigger('click')
+    await option('sine').trigger('click')
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(option('gm_pad_warm').attributes('data-state')).toBe('cold')
+    expect(option('sine').attributes('data-state')).toBe('selected')
+    expect(page.getComponent(InstrumentSelector).emitted('close')).toHaveLength(1)
+    await page.get('[data-testid="instrument-tab-shape"]').trigger('click')
+    const room = page.getComponent<typeof Knob>('[data-testid="shape-knob-room"]')
+    room.vm.$emit('update:modelValue', 0.4)
+    await nextTick()
+    expect(room.props('modelValue')).toBe(0.4)
+    await page.get('[data-testid="shape-reset"]').trigger('click')
+    expect(room.props('modelValue')).toBe(0)
+    expect(useInstrumentStore).not.toHaveBeenCalled()
+    expect(instrumentStore.setInstrument).not.toHaveBeenCalled()
+    expect(instrumentStore.setSynthControl).not.toHaveBeenCalled()
+    expect(instrumentStore.resetSynthControls).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

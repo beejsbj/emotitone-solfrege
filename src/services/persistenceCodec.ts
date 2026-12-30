@@ -508,6 +508,18 @@ export function createPersistedBinding<T>(
   const isForeign = (raw: string | null): raw is string =>
     raw !== null && raw !== lastEncoded && raw !== synced;
 
+  // Undo can make a queued rename safe while a repair backup is in flight.
+  // Only replay a save that can carry the damaged field through unchanged.
+  const canPreserveDamage = (raw: string, state: T): boolean => {
+    try {
+      const previous = lift(raw);
+      if (previous.kind !== "lifted") return false;
+      const repair = codec.beforeRepair?.(previous.data, envelopeFor(codec, state).data);
+      return !!repair && repair !== "backup";
+    } catch {
+      return false;
+    }
+  };
   /** Try to clear the hold. True when writes may proceed. */
   const releaseHold = (): boolean => {
     if (!hold) return true;
@@ -528,6 +540,7 @@ export function createPersistedBinding<T>(
           }
           if (!pendingBackup) {
             const waiting = hold;
+            const requested = queuedState;
             const failureKey = `${codec.key}.backup`;
             pendingBackup = backup(codec.key, waiting.label, waiting.raw, now(), retention)
               .then(() => {
@@ -540,11 +553,8 @@ export function createPersistedBinding<T>(
               })
               .finally(() => {
                 pendingBackup = null;
-                if (!hold && queuedState) {
-                  const latest = queuedState.state;
-                  queuedState = null;
-                  binding.save(latest);
-                }
+                if (!hold || (hold === waiting && waiting.partialRepair && queuedState && queuedState !== requested
+                  && canPreserveDamage(waiting.raw, queuedState.state))) retryQueued();
               });
           }
           return false;

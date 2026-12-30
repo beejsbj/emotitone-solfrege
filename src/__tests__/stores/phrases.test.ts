@@ -359,6 +359,33 @@ describe("phrases store", () => {
       expect(store.takeNotes.map(note => note.id)).toEqual(ids);
     });
 
+    it.each([true, false])("rechecks queued edits when a pending backup fails (Undo %s)", async (undo) => {
+      const { keptId, raw } = await openDamagedCopy({});
+      const request = { error: new Error("blocked"), onerror: () => {} };
+      const open = vi.fn((): typeof request => { throw new Error("unexpected retry"); }).mockReturnValueOnce(request);
+      vi.stubGlobal("indexedDB", { open });
+      tap(store, "after", 1, START + 1000);
+      await nextTick();
+      expect(open).toHaveBeenCalledOnce();
+      if (undo) store.undoLastNote();
+      store.renamePhrase(keptId, "While waiting");
+      await nextTick();
+      expect(localStorage.getItem("phrases")).toBe(raw);
+      request.onerror();
+      await bindingFor("phrases")!.settled();
+      expect(open).toHaveBeenCalledOnce();
+      if (undo) {
+        expect(store.shelfNotice).toBeNull();
+        expect(JSON.parse(localStorage.getItem("phrases")!).data.book.recorder.liveNoteIds).toEqual({});
+        reload();
+        expect(store.findPhrase(keptId)?.name).toBe("While waiting");
+      } else {
+        expect(store.shelfNotice).toBe("failed");
+        expect(localStorage.getItem("phrases")).toBe(raw);
+        expect(store.takeNotes).toHaveLength(4);
+      }
+    });
+
     it("saves unrelated edits after undoing a repair whose backup failed", async () => {
       const { keptId, raw } = await openDamagedCopy({});
       vi.stubGlobal("indexedDB", undefined);

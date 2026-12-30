@@ -95,6 +95,30 @@ describe("pattern persistence serializer", () => {
     store.removeEventListeners();
   });
 
+  it.each([null, 0])("records across a damaged entry (%s) without losing onset order", async (entry) => {
+    const seed = makeStore();
+    const book = JSON.parse(serializePatternsState(seed.book));
+    book.phrases[0].notes = [createNote(1), entry];
+    storage.setItem("phrases", JSON.stringify({ $version: PHRASE_FORMAT_VERSION, data: { book, isRecordingEnabled: true } }));
+    seed.$dispose();
+
+    const store = makeStore();
+    try {
+      const detail = { noteId: "new", noteName: "C4", solfegeIndex: 0, octave: 4, frequency: 261.63, velocity: 0.8 };
+      store.handleNotePressed(new CustomEvent("note-played", { detail: { ...detail, timestamp: 1000 } }));
+      store.handleNoteReleased(new CustomEvent("note-released", { detail: { ...detail, timestamp: 1100 } }));
+      await nextTick();
+      const saved = JSON.parse(storage.getItem("phrases")!).data.book;
+      expect(saved.phrases[0].notes).toEqual([
+        expect.objectContaining({ note: "C4", pressTime: 0, duration: 100 }),
+        createNote(1), entry,
+      ]);
+      expect(saved.recorder.liveNoteIds).toEqual([saved.phrases[0].notes[0].id]);
+    } finally {
+      store.$dispose();
+    }
+  });
+
   it("autosaves isolated note edits, including nested curves and same-id replacements", async () => {
     const store = makeStore();
     const savedTake = () => JSON.parse(storage.getItem("phrases")!).data.book.phrases[0];

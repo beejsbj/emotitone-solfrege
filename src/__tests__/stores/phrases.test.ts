@@ -297,11 +297,18 @@ describe("phrases store", () => {
       store = usePhrasesStore();
     }
 
-    async function openDamagedCopy(ids: unknown) {
+    async function openDamagedCopy(ids: unknown, addedAfterRemap = false) {
       playPhrase(store, "before", START);
       const keptId = store.keepTake()!;
       store.openPhrase(keptId);
       await nextTick();
+      if (addedAfterRemap) {
+        useMusicStore().setKey("D");
+        await nextTick();
+        expect(store.take.modeBase?.notes).toHaveLength(3);
+        tap(store, "extra", 1, START + 1000);
+        await nextTick();
+      }
       const saved = JSON.parse(localStorage.getItem("phrases")!);
       saved.data.book.recorder.liveNoteIds = ids;
       const raw = JSON.stringify(saved, null, 1);
@@ -338,6 +345,18 @@ describe("phrases store", () => {
       expect(store.findPhrase(copyId)?.shelf).toBe("recent");
       expect(store.findPhrase(copyId)?.notes[3]).toEqual(added);
       expect(store.findPhrase(keptId)?.notes).toHaveLength(3);
+    });
+
+    it("keeps every recorded note when controls change after ID recovery", async () => {
+      await openDamagedCopy(null, true);
+      const ids = store.takeNotes.map(note => note.id);
+      expect(ids).toHaveLength(4);
+      useMusicStore().setKey("E");
+      await nextTick();
+      await bindingFor("phrases")!.settled();
+      expect(store.takeNotes.map(note => note.id)).toEqual(ids);
+      reload();
+      expect(store.takeNotes.map(note => note.id)).toEqual(ids);
     });
 
     it("saves unrelated edits after undoing a repair whose backup failed", async () => {

@@ -173,7 +173,7 @@ describe("two tabs, one shelf", () => {
     { remap: true, writerLeft: true, replace: false },
     { remap: false, writerLeft: false, replace: true },
   ];
-  it.each(sharedCopies)("retains another tab's edit on a shared Kept copy %j", ({ remap, writerLeft, replace }) => {
+  function openSharedCopy(remap: boolean) {
     const a = openTab();
     const held = new Map();
     const play = (noteId: string, wallTime: number, live = context) => {
@@ -194,6 +194,11 @@ describe("two tabs, one shelf", () => {
     const b = openTab();
     expect(b.state.book.takeId).toBe(copy.id);
     expect(b.state.book.recorder.edited).toBe(false);
+    return { a, b, held, copy, source, live, play };
+  }
+
+  it.each(sharedCopies)("retains another tab's edit on a shared Kept copy %j", ({ remap, writerLeft, replace }) => {
+    const { a, b, held, copy, source, live, play } = openSharedCopy(remap);
     const removed = replace ? undoLastNote(a.state.book) : null;
     play("added", NOW + 800, live);
     a.save();
@@ -233,6 +238,36 @@ describe("two tabs, one shelf", () => {
     const reloaded = find(openTab().state, copy.id)!.notes;
     expect(reloaded).toHaveLength(4);
     expect(reloaded[3].note).toBe(remap ? "D4" : "F4");
+  });
+
+  it.each(["overlap", "delete"])("keeps only surviving source notes in a shared snapshot (%s)", (change) => {
+    const { a, b, held, copy, play } = openSharedCopy(false);
+    if (change === "overlap") {
+      pressNote(a.state.book, held, {
+        noteId: "held", wallTime: NOW + 800, context, octave: 4, note: "F4", scaleDegree: 4, scaleIndex: 3,
+      });
+    }
+    play("tap", NOW + 900);
+    a.save();
+    b.hear();
+    if (change === "delete") {
+      undoLastNote(a.state.book);
+      undoLastNote(a.state.book);
+      a.save();
+      b.hear();
+      expect(followControls(b.state.book, held, { ...context, key: "D" })).toBe(true);
+      expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["D4", "D4"]);
+    } else {
+      b.save();
+      releaseNote(a.state.book, held, "held", NOW + 1100);
+      a.save();
+      b.hear();
+      expect(undoLastNote(b.state.book)?.note).toBe("C4");
+      expect(followControls(b.state.book, held, { ...context, mode: "major pentatonic" })).toBe(false);
+      closeTake(b.state.book, NOW + 1200, context, undefined, undefined, "navigate");
+      b.save();
+      expect(find(openTab().state, copy.id)?.notes.map(note => note.note)).toEqual(["C4", "C4", "C4", "F4"]);
+    }
   });
 
   it("keeps the original pitch after another tab undoes a different remapped note", () => {

@@ -105,13 +105,15 @@ const isModeBase = (value: unknown): value is ModeBase => isRecord(value) && Arr
  */
 function mergeModeBase(base: Phrase | undefined, ours: Phrase, theirs: ModeBase, options: PhraseMergeOptions): ModeBase {
   const own = toRaw(ours).modeBase;
-  const notes = own
-    ? mergeNoteList(base?.modeBase?.notes, own.notes, own.notes.map(options.savedNote), theirs.notes, options)
-    : mergeNoteList(
-      base?.modeBase?.notes ?? base?.notes, ours.notes, ours.notes.map(options.savedNote), theirs.notes, options,
-    // A copy: modeBase must never share a note object with the live take.
-    ).map((note) => cloneNote(toRaw(note)));
-  return { ...theirs, notes };
+  // A local release can race the arrival of the first snapshot. It belongs
+  // in the take, never in the other desk's original control material.
+  const captured = new Set(theirs.notes.map(note => note.id));
+  const source = own?.notes ?? ours.notes.filter(note => captured.has(note.id));
+  const notes = mergeNoteList(
+    base?.modeBase?.notes ?? (own ? undefined : base?.notes),
+    source, source.map(options.savedNote), theirs.notes, options,
+  );
+  return { ...theirs, notes: own ? notes : notes.map(note => cloneNote(toRaw(note))) };
 }
 
 /**
@@ -304,13 +306,16 @@ export function mergePhraseStates(
       // Retirement clears the other desk's snapshot, but this desk is
       // still open. Keep the original pitches of surviving loaded notes.
       // Before the first remap the loaded copy itself supplies that base.
-      if (!take.modeBase && (local.modeBase || added)) {
-        const base = local.modeBase ?? local;
+      const snapshot = take.modeBase ?? local.modeBase ?? (added ? local : undefined);
+      if (snapshot) {
         const remaining = new Set(take.notes.map(note => note.id));
-        take.modeBase = {
-          context: { ...base.context, shape: { ...base.context.shape } },
-          notes: base.notes.filter(note => remaining.has(note.id)).map(note => cloneNote(toRaw(note))),
-        };
+        const notes = snapshot.notes.filter(note => remaining.has(note.id));
+        if (!take.modeBase || notes.length !== snapshot.notes.length) {
+          take.modeBase = {
+            context: { ...snapshot.context, shape: { ...snapshot.context.shape } },
+            notes: notes.map(note => cloneNote(toRaw(note))),
+          };
+        }
       }
       if ((!edited || !liveNoteIds?.length) && (local.notes.length !== take.notes.length || added)) {
         // Remote Undo can shorten the loaded material again. The local

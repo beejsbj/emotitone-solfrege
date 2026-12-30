@@ -302,7 +302,10 @@ export function mergePhraseStates(
     const local = mine.phrases.find(phrase => phrase.id === take.id);
     if (local && local !== take) {
       const ids = new Set(local.notes.map(note => note.id));
-      const changed = local.notes.length !== take.notes.length || take.notes.some(note => !ids.has(note.id));
+      // Recent is already a saved edit, even if both desks undid the
+      // same note or recording and Undo left the original IDs in place.
+      const changed = take.shelf === "recent" || local.notes.length !== take.notes.length
+        || take.notes.some(note => !ids.has(note.id));
       // Retirement clears the other desk's snapshot, but this desk is
       // still open. Keep the original pitches of surviving loaded notes.
       // Before the first remap the loaded copy itself supplies that base.

@@ -302,21 +302,30 @@ describe("two tabs, one shelf", () => {
     return { a, held };
   }
 
-  it("restores surviving pitches after a remote Undo and navigation before sync", () => {
+  it.each(["writer", "both", "extra"])("keeps retired pitches after Undo before sync (%s)", (undo) => {
     const { a, held } = openFourthCopy();
     a.save();
     const b = openTab();
     const id = getTake(b.state.book).id;
-    expect(followControls(a.state.book, held, { ...context, mode: "major pentatonic" })).toBe(true);
+    const live = { ...context, mode: "major pentatonic" } as const;
+    expect(followControls(a.state.book, held, live)).toBe(true);
+    if (undo === "both") expect(undoLastNote(b.state.book)).toBeTruthy();
+    if (undo === "extra") {
+      pressNote(a.state.book, held, {
+        noteId: "extra", wallTime: NOW + 800, context: live, note: "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,
+      });
+      releaseNote(a.state.book, held, "extra", NOW + 900);
+    }
     expect(undoLastNote(a.state.book)).toBeTruthy();
-    closeTake(a.state.book, NOW + 800, context, undefined, undefined, "navigate");
+    closeTake(a.state.book, NOW + 1000, context, undefined, undefined, "navigate");
     a.save();
     b.hear();
-    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(["E4", "E4"]);
+    const pitches = undo === "extra" ? ["E4", "E4", "E4"] : ["E4", "E4"];
+    expect(getTake(b.state.book).notes.map(note => note.note)).toEqual(pitches);
     expect(followControls(b.state.book, held, context)).toBe(true);
-    closeTake(b.state.book, NOW + 900, context, undefined, undefined, "navigate");
+    closeTake(b.state.book, NOW + 1100, context, undefined, undefined, "navigate");
     b.save();
-    expect(find(openTab().state, id)?.notes.map(note => note.note)).toEqual(["F4", "F4"]);
+    expect(find(openTab().state, id)?.notes.map(note => note.note)).toEqual(pitches.map(() => "F4"));
   });
 
   it.each([false, true])("restores a note when a concurrent remap beats Undo (snapshot %s)", (captured) => {

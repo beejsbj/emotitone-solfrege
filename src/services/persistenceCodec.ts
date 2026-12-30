@@ -317,10 +317,19 @@ function writeBackup(
   const sameCopy = existing.find(
     (entry) => entry.label === label && entry.date === date && storage.getItem(entry.backupKey) === raw,
   );
-  if (sameCopy) return { backupKey: sameCopy.backupKey, stored: true };
+  if (sameCopy) {
+    // Reuse succeeds without a storage.write to clear a previous failure.
+    // Listing failures are reported against the first key of the day.
+    reportSaveSuccess(sameCopy.backupKey);
+    if (sameCopy.sequence > 1) reportSaveSuccess(backupKeyFor(key, label, date));
+    return { backupKey: sameCopy.backupKey, stored: true };
+  }
   const sequence = 1 + Math.max(0, ...existing.filter((entry) => entry.date === date).map((entry) => entry.sequence));
   const backupKey = backupKeyFor(key, label, date, sequence);
-  return { backupKey, stored: storage.write(backupKey, raw) };
+  const stored = storage.write(backupKey, raw);
+  // The initial listing can fail before a sequence number is known.
+  if (stored && sequence > 1) reportSaveSuccess(backupKeyFor(key, label, date));
+  return { backupKey, stored };
 }
 
 /** Prune only version-labelled migrations; recovery copies never count toward retention. */
@@ -585,6 +594,12 @@ export function createPersistedBinding<T>(
   const prepareWrite = (state: T): Prepared | null => {
     stampTakenBack();
     if (backup) queuedState = { state };
+    // Only a reload can lift this hold. Do not replace a dismissed reload
+    // warning with a transient read failure on each blocked autosave.
+    if (hold?.reason === "newer") {
+      releaseHold();
+      return null;
+    }
     // Another tab may have replaced the bytes since hydration. Classify them
     // again so legacy and unreadable payloads get the same backup protection.
     const stored = storage.read(codec.key);
@@ -592,7 +607,6 @@ export function createPersistedBinding<T>(
       // Can't see what is stored now, so this save can't go over it. Only a
       // failed initial load holds every write (`unread`, set in load); after
       // a good load the next save simply reads again.
-      if (hold?.reason === "newer") reportSaveFailure("newer", codec.key);
       return null;
     }
     if (!releaseHold()) return null;
@@ -731,6 +745,7 @@ export function createPersistedBinding<T>(
           return read.state;
         case "newer":
           hold = { reason: "newer", found: read.found };
+          reportSaveFailure("newer", codec.key);
           return read.state;
         case "unreadable":
           console.error(`Saved "${codec.key}" could not be read; running on defaults.`, read.error);

@@ -11,6 +11,7 @@ const worklet = vi.hoisted(() => ({
     onExpressionOwner(change: LiveExpressionOwner): void;
     onOwnerEnded(ownerId: string): void;
     onError(error: unknown): void;
+    onRendererReset(): void;
   },
   engine: { setPitchBend: vi.fn(), setGain: vi.fn(), press: vi.fn(), release: vi.fn(), configure: vi.fn(), clear: vi.fn(), dispose: vi.fn() },
   unsubscribe: vi.fn(),
@@ -22,13 +23,15 @@ vi.mock("@/services/livePlayback", () => ({
   needsLivePlaybackPreparation: vi.fn(() => false),
 }));
 
+import { usePerformerStore } from "@/stores/performer";
+import { useKeyboardDrawerStore } from "@/stores/keyboardDrawer";
 import { useMusicStore } from "@/stores/music";
 import { usePhrasesStore } from "@/stores/phrases";
 import { useVisualConfigStore } from "@/stores/visualConfig";
 import { useInstrumentStore } from "@/stores/instrument";
 import { getAudioContext } from "@/services/audioRuntime";
 import { manageAudioLifecycle, onAudioRunning } from "@/services/audioLifecycle";
-import { getLivePlayback } from "@/services/livePlayback";
+import { getLivePlayback, waitForLivePlayback } from "@/services/livePlayback";
 import { SCHEDULED_LIVE_MIDI_EVENT } from "@/services/livePerformance";
 
 const EPOCH = 1_800_000_000_000;
@@ -595,6 +598,72 @@ describe("music store production worklet integration", () => {
     expect(events("note-released")).toHaveLength(1);
     expect(patterns.takeNotes.map(note => note.duration)).toEqual([55]);
     expect(music.activeNotes.size).toBe(0);
+  });
+
+  it("retires the failed renderer's contact and accepts a fresh press of the same key", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const performer = usePerformerStore(); const keyboard = useKeyboardDrawerStore();
+    const phrases = recorder();
+    const owner = "midi:port:0:60";
+    const press = () => performer.press({
+      owner, kind: "note", touchKey: "0_4", voices: [{ kind: "pitch", pitch: "C4" }],
+    });
+    const [first] = await press();
+    expect(keyboard.isKeyPressed("0_4")).toBe(true);
+    worklet.listener!.onEvent(event(first, "sounding", "attack", 12));
+    await vi.advanceTimersByTimeAsync(50);
+    worklet.listener!.onError(new Error("processor failed"));
+    expect(performer.owners()).toEqual([]);
+    expect(keyboard.hasActiveTouch(owner)).toBe(false);
+    expect(keyboard.isKeyPressed("0_4")).toBe(false);
+    expect(performer.release(owner)).toBe(false);
+    expect(worklet.engine.release).not.toHaveBeenCalled();
+    expect(events("note-released")).toHaveLength(1);
+    expect(phrases.takeNotes.map(note => note.duration)).toEqual([50]);
+    expect(events(SCHEDULED_LIVE_MIDI_EVENT).map(detail => detail.phase)).toEqual(["attack", "cancel"]);
+
+    const [next] = await press();
+    expect(next).not.toBe(first);
+    expect(worklet.engine.press).toHaveBeenCalledTimes(2);
+    worklet.listener!.onEvent(event(worklet.engine.press.mock.calls[1][0], "fresh", "attack", 12.1));
+    expect(events("note-played").map(note => note.noteId)).toEqual(["sounding", "fresh"]);
+    performer.release(owner);
+  });
+
+  it("does not publish the owner when the render port fails inside press", async () => {
+    const performer = usePerformerStore();
+    const owner = "midi:port:0:60";
+    worklet.engine.press.mockImplementationOnce(() => worklet.listener!.onRendererReset());
+    const press = () => performer.press({
+      owner, kind: "note", touchKey: "0_4", voices: [{ kind: "pitch", pitch: "C4" }],
+    });
+    expect(await press()).toEqual([]);
+    expect(performer.isHeld(owner)).toBe(false);
+    expect(useKeyboardDrawerStore().hasActiveTouch(owner)).toBe(false);
+    expect(worklet.engine.release).not.toHaveBeenCalled();
+    expect(await press()).toHaveLength(1);
+    performer.release(owner);
+  });
+
+  it("retires submitted input across a reset but lets a waiting press recover", async () => {
+    const performer = usePerformerStore();
+    const press = (owner: string) => performer.press({
+      owner, kind: "note", touchKey: "0_4", voices: [{ kind: "pitch", pitch: "C4" }],
+    });
+    const submitted = press("old");
+    let recover!: () => void;
+    vi.mocked(waitForLivePlayback).mockReturnValueOnce(new Promise<void>(resolve => { recover = resolve; }));
+    const pending = press("waiting");
+    expect(worklet.engine.press).toHaveBeenCalledTimes(1);
+    worklet.listener!.onRendererReset();
+    await submitted;
+    expect(performer.owners()).toEqual(["waiting"]);
+    expect(useKeyboardDrawerStore().isKeyPressed("0_4")).toBe(true);
+    recover();
+    expect(await pending).toHaveLength(1);
+    expect(worklet.engine.press).toHaveBeenCalledTimes(2);
+    expect(performer.isHeld("waiting")).toBe(true);
+    performer.release("waiting");
   });
 
   it("closes recording and cancels current/future MIDI when the processor fails", async () => {

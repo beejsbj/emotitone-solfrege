@@ -116,6 +116,11 @@ export const useMusicStore = defineStore(
     let heldCounter = 0;
     const heldAliases = new Map<string, string>();
     const heldOwners = new Set<string>();
+    const invalidationListeners = new Set<(id: string) => void>();
+    function onVoiceInvalidated(listener: (id: string) => void) {
+      invalidationListeners.add(listener);
+      return () => { invalidationListeners.delete(listener); };
+    }
     const stopActivity = registerAudioActivity(() => heldOwners.size > 0);
     const liveAudioClock = createLiveAudioClock(getAudioContext, { onSuspend: boundary => { clearLiveInputs(); livePerformance.close(boundary); } });
     const now = liveAudioClock.now;
@@ -187,6 +192,7 @@ export const useMusicStore = defineStore(
       onOwnerClosed(owner) {
         heldOwners.delete(owner);
         for (const [alias, aliasedOwner] of heldAliases) if (aliasedOwner === owner) heldAliases.delete(alias);
+        for (const listener of invalidationListeners) listener(owner);
       },
       onError(error) { console.error("[Live Audio] Renderer failed", error); },
       onLoadError(instrumentId, reason) {
@@ -571,6 +577,7 @@ export const useMusicStore = defineStore(
       attackNoteWithOctave,
       attackExactPitch,
       releaseNote,
+      onVoiceInvalidated,
       setNotePitchBend,
       setNoteGain,
       releaseAllNotes,

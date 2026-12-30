@@ -185,6 +185,30 @@ describe("baseline: a file with debt may not gain more (bypass 2)", () => {
     expect(await styleProblems("src/components/primatives/Readout.vue", read("src/components/primatives/Readout.vue"))).toEqual([]);
   });
 
+  it("distinguishes a raw colour swap from a comment-only line shift (#260)", async () => {
+    const file = "src/composables/canvas/useHilbertScopeRenderer.ts";
+    const original = 'export const colour = "hsl(48, 96%, 78%)";';
+    const moved = `// heading\n${original}`;
+    const swapped = original.replace("hsl(48, 96%, 78%)", "#123456");
+    expect(baseline["no-raw-colour"][file]).toBe(1);
+    expect(await eslintRules(file, original)).toEqual([]);
+    expect(await eslintRules(file, moved)).toEqual([]);
+
+    // At budget the count hides the swap (#260). Add the same extra hit
+    // to each fixture so ESLint reports the values at this exact path.
+    const reveal = async (source: string) => {
+      const [result] = await eslint.lintText(`${source}\nexport const extra = "#abc";`, { filePath: resolve(root, file) });
+      expect(result.messages.map((m) => m.ruleId)).toEqual([RAW, RAW]);
+      expect(result.messages[1].message).toContain("#abc");
+      return result.messages[0];
+    };
+
+    const first = await reveal(original);
+    expect(first.message).toContain("hsl(");
+    expect(await reveal(moved)).toMatchObject({ line: first.line + 1, message: first.message });
+    expect(await reveal(swapped)).toMatchObject({ line: first.line, message: expect.stringContaining("#123456") });
+  });
+
   it("fails when a listed file gains a raw colour or a brand paper in script", async () => {
     const note = read("src/components/primatives/Note.vue");
     const grown = note.replace("</script>", 'const newForbiddenColour = "#123456";\nvoid newForbiddenColour;\n</script>');

@@ -51,14 +51,13 @@ async function offlineWorklet(frames, callbacks = {}) {
 }
 
 async function processorPcm(data, shape, velocity) {
-  let planned;
-  const planReady = new Promise(resolve => { planned = resolve; });
-  const { context, master, worklet } = await offlineWorklet(data.length, { onPlan(events) { if (events.length) planned(); } });
+  const { context, master, worklet } = await offlineWorklet(data.length);
   // prepare() transfers the PCM to the worklet (BJS-488); keep the fixture for the next render.
   await worklet.prepare(instrument(data.slice()));
   worklet.effects(shape);
   worklet.press('note', [{ pitch: 69, instrumentId: 'fixture', velocity }]);
-  await planReady;
+  // A due attack is not announced until its voice is admitted in the first quantum, so wait for the press itself.
+  await delivered(worklet);
   const buffer = await context.startRendering();
   worklet.dispose(); master.disconnect();
   return Array.from({ length: 2 }, (_, c) => Array.from(buffer.getChannelData(c)));

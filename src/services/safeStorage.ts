@@ -100,7 +100,7 @@ export function reportSaveFailure(kind: SaveFailureKind, key: string, oneOff = f
     isNews = true;
     oneOffKeys.set(key, kind);
   } else {
-    isNews = !dismissedKeys.has(key);
+    isNews = !dismissedKeys.has(key) || failedKeys.get(key) !== kind;
     failedKeys.set(key, kind);
   }
 

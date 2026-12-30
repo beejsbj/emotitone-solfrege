@@ -598,6 +598,47 @@ describe("PatternReel", () => {
     expect(wrapper.emitted("commit")).toBeUndefined();
   });
 
+  it.each(["title", "outside"])("keeps arrow navigation with the reel only when dragging a focused title (focus: %s)", async (focus) => {
+    vi.useFakeTimers();
+    const outside = document.body.appendChild(document.createElement("button"));
+    const wrapper = mount(PatternReel, {
+      attachTo: document.body,
+      props: { items, selectedId: "gamma", cyclic: false },
+    });
+    try {
+      const reel = wrapper.element as HTMLElement;
+      Object.defineProperties(reel, {
+        setPointerCapture: { value: vi.fn() },
+        hasPointerCapture: { value: vi.fn(() => true) },
+        releasePointerCapture: { value: vi.fn() },
+      });
+      await slotFor(wrapper, "Gamma").get(".pattern-strip__identity").trigger("click");
+      const title = slotFor(wrapper, "Beta").get(".pattern-strip__identity");
+      const focused = focus === "title" ? title.element as HTMLElement : outside;
+      await title.get("strong").trigger("pointerdown", { button: 0, pointerId: 14, clientX: 20, clientY: 30 });
+      // A mouse focuses the button after pointerdown. A gesture need not take focus.
+      focused.focus();
+      expect(document.activeElement).toBe(focused);
+      await wrapper.trigger("pointermove", { pointerId: 14, clientX: 20, clientY: 76 });
+      // Stop on the predecessor without flick momentum.
+      vi.advanceTimersByTime(100);
+      await wrapper.trigger("pointerup", { pointerId: 14 });
+      expect(wrapper.emitted("commit")).toEqual([["beta", "drag"]]);
+      await wrapper.setProps({ selectedId: "beta" });
+      vi.advanceTimersByTime(250);
+      await nextTick();
+
+      expect(document.activeElement).toBe(focus === "title" ? reel : outside);
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+      expect(wrapper.emitted("commit")).toEqual(focus === "title"
+        ? [["beta", "drag"], ["alpha", "keyboard"]]
+        : [["beta", "drag"]]);
+    } finally {
+      wrapper.unmount();
+      outside.remove();
+    }
+  });
+
   it("pauses the open-hold collapse timer while a vertical drag is claimed", async () => {
     vi.useFakeTimers();
     const wrapper = mount(PatternReel, {

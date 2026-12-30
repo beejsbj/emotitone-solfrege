@@ -29,6 +29,8 @@ export type PerformerReleaseReason =
   | "input"
   /** The same physical note started again before its release arrived. */
   | "retrigger"
+  /** The MIDI input disappeared before its notes were lifted. */
+  | "midi-disconnect"
   | "blur"
   | "hidden"
   /** The instrument locked for warmup or recovery. */
@@ -37,6 +39,7 @@ export type PerformerReleaseReason =
   | "instrument-change"
   /** No key-repeat renewal arrived inside the window (the macOS Cmd case). */
   | "missing-key-up"
+  | "renderer-reset"
   /** Every voice failed or was refused, so nothing can sound. */
   | "silent"
   | "teardown";
@@ -48,7 +51,7 @@ export type PerformerIntent =
 /** What the performer drives. Production wires the music and keyboard stores. */
 export interface PerformerHost {
   attack(voice: PerformerVoice, isCancelled: () => boolean): Promise<string | null>;
-  releaseVoice(voiceId: string): void | Promise<void>;
+  releaseVoice(voiceId: string, cancel?: boolean): void | Promise<void>;
   setPitchBend(voiceId: string, cents: number, at?: number): void;
   setGain(voiceId: string, gain: number, at?: number): void;
   addTouch(owner: string, touchKey: string): void;
@@ -63,6 +66,7 @@ interface Hold {
   press: PerformerPress;
   completion: Promise<string[]>;
   voiceIds: string[];
+  invalidated?: Set<string>;
   cents: number;
   gain: number;
   watchdog?: { handle: unknown; windowMs: number };
@@ -85,7 +89,7 @@ export function ownerInScope(owner: string, scope?: string) {
 export function createPerformer(host: PerformerHost) {
   const holds = new Map<string, Hold>();
   const listeners = new Set<(intent: PerformerIntent) => void>();
-  const voiceGroups = createVoiceGroupLifecycle((voiceId) => host.releaseVoice(voiceId));
+  const voiceGroups = createVoiceGroupLifecycle((...args) => host.releaseVoice(...args));
   function reportAttackError(owner: string, error: unknown) {
     if (host.onAttackError) host.onAttackError(owner, error);
     else console.error(`[Performer] Attack failed for ${owner}`, error);
@@ -118,7 +122,8 @@ export function createPerformer(host: PerformerHost) {
     holds.delete(owner);
     stopWatchdog(hold);
     // Audio first; reactive feedback and listeners follow.
-    voiceGroups.release(owner);
+    // A duplicate note-on replaces the pending attack before a later disconnect can reach it.
+    voiceGroups.release(owner, reason === "midi-disconnect" || reason === "retrigger");
     if (hold.press.touchKey !== undefined) host.removeTouch(owner);
     emit({ type: "release", owner, kind: hold.press.kind, reason });
   }
@@ -144,21 +149,39 @@ export function createPerformer(host: PerformerHost) {
       hold.press.voices.map((voice) => (isCancelled) => attackVoice(owner, voice, isCancelled)),
     ).then((voiceIds) => {
       if (holds.get(owner) !== hold) return voiceIds;
-      if (voiceIds.length === 0) {
-        end(owner, hold, "silent");
-        return voiceIds;
+      const invalidated = hold.invalidated;
+      const surviving = invalidated ? voiceIds.filter(id => !invalidated.has(id)) : voiceIds;
+      delete hold.invalidated;
+      if (surviving.length === 0) {
+        end(owner, hold, voiceIds.length ? "renderer-reset" : "silent");
+        return surviving;
       }
-      hold.voiceIds = voiceIds;
-      for (const voiceId of voiceIds) {
+      hold.voiceIds = surviving;
+      for (const voiceId of surviving) {
         if (hold.cents) host.setPitchBend(voiceId, hold.cents);
         if (hold.gain !== 1) host.setGain(voiceId, hold.gain);
       }
-      return voiceIds;
+      return surviving;
     });
     // Audio is submitted before the touch lights or listeners run.
     if (hold.press.touchKey !== undefined) host.addTouch(owner, hold.press.touchKey);
     emit({ type: "press", owner, kind: hold.press.kind, voices: hold.press.voices, touchKey: hold.press.touchKey });
     return hold.completion;
+  }
+
+  /** Retire only voices submitted to the lost renderer. A pending attack
+   * may still be waiting for its replacement, even within the same chord. */
+  function invalidateVoice(id: string) {
+    for (const [owner, hold] of holds) {
+      if (!hold.voiceIds.length) {
+        // A port can fail synchronously inside press, even before the
+        // completion promise is assigned. Filter its IDs when they arrive.
+        (hold.invalidated ??= new Set()).add(id);
+      } else if (hold.voiceIds.includes(id)) {
+        hold.voiceIds = hold.voiceIds.filter(voice => voice !== id);
+        if (!hold.voiceIds.length) end(owner, hold, "renderer-reset");
+      }
+    }
   }
 
   function release(owner: string, reason: PerformerReleaseReason = "input") {
@@ -225,6 +248,7 @@ export function createPerformer(host: PerformerHost) {
     press,
     release,
     releaseAllFor,
+    invalidateVoice,
     pitchBend,
     setGain,
     expectRenewal,

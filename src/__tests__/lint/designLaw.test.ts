@@ -153,6 +153,40 @@ describe("use the primitives: no bespoke buttons", () => {
     expect(await eslintRules("src/components/fresh.tsx", 'export const view = <a {...{ href: "/x", role: "link" }}>Go</a>;')).toEqual([]);
   });
 
+  it("checks constant anchor attributes in script setup and JSX scopes", async () => {
+    for (const attributes of ['class: "pill"', 'style: { padding: 4 }', 'role: "button"']) {
+      const script = `const attrs = { ${attributes} };`;
+      expect(await eslintRules(panel, vue(script, '<a v-bind="attrs">Go</a>')), attributes).toEqual([BUTTON]);
+      const jsx = `export function view() { ${script.replace("class:", "className:")} return <a {...attrs}>Go</a>; }`;
+      expect(await eslintRules("src/components/fresh.tsx", jsx), attributes).toEqual([BUTTON]);
+    }
+    const plain = 'const attrs = { href: "/x", role: "link" };';
+    expect(await eslintRules(panel, vue(plain, '<a v-bind="attrs">Go</a>'))).toEqual([]);
+    expect(await eslintRules("src/components/fresh.tsx", `${plain} export const view = <a {...attrs} />;`)).toEqual([]);
+  });
+
+  it("resolves the anchor's own binding and skips uncertain or mutated objects", async () => {
+    const styled = 'const attrs = { role: "button" };';
+    const link = '<a v-bind="attrs">Go</a>';
+    expect(await eslintRules(panel, `<script>${styled}</script><template>${link}</template>`)).toEqual([]);
+    expect(await eslintRules(panel, vue(`${styled} void attrs;`, link))).toEqual([BUTTON]);
+    expect(await eslintRules(panel, vue(styled, `<div v-for="attrs in links">${link}</div>`))).toEqual([]);
+    expect(await eslintRules(panel, vue(styled, `<Links v-slot="{ attrs }">${link}</Links>`))).toEqual([]);
+    expect(await eslintRules("src/components/fresh.tsx", `${styled} export const view = (attrs) => <a {...attrs} />;`)).toEqual([]);
+    expect(await eslintRules("src/components/fresh.tsx", `${styled} export const view = () => <a {...attrs} />;`)).toEqual([BUTTON]);
+    for (const script of [
+      'let attrs = { role: "button" }; attrs = { role: "link" };',
+      'const attrs = loadAttrs();',
+      'const attrs = { [key]: "pill" };',
+      'const attrs = { role: "button", ...overrides };',
+      `${styled} attrs.role = "link";`,
+      `${styled} Object.assign(attrs, { role: "link" });`,
+    ]) {
+      expect(await eslintRules(panel, vue(script, link)), script).toEqual([]);
+      expect(await eslintRules("src/components/fresh.tsx", `${script} export const view = <a {...attrs} />;`), script).toEqual([]);
+    }
+  });
+
   it("accepts the Button primitive and other components, however they are spelled", async () => {
     const code = vue('import Button from "@/components/primatives/Button.vue";\nvoid Button;', '<Button accessible-name="Go">Go</Button><button-group /><span class="button" />');
     expect(await eslintRules(panel, code)).toEqual([]);
@@ -373,6 +407,18 @@ describe("colour law in script and template", () => {
     expect(await eslintRules(playing, vue('const color = computed(() => { log("white"); return normalizeColor("var(--ivory)"); });'))).toEqual([]);
     expect(await eslintRules(playing, vue('const label = computed(() => normalizeLabel("white"));'))).toEqual([]);
     expect(await eslintRules(playing, vue('const color = computed(() => names.includes("white") ? "var(--ink)" : "var(--ivory)");'))).toEqual([]);
+  });
+
+  it("distinguishes logical membership tests from returned colour values", async () => {
+    const rules = (expression: string) => eslintRules(playing, vue(`const color = computed(() => ${expression});`));
+    expect(await rules('names.includes("white") && "var(--ink)"')).toEqual([]);
+    expect(await rules('names.has("white") && "var(--ink)"')).toEqual([]);
+    expect(await rules('names.includes("white") && "black"')).toEqual([RAW]);
+    for (const expression of [
+      'normalizeColor("white") || token',
+      'normalizeColor("white") ?? token',
+      'ready && normalizeColor("white")',
+    ]) expect(await rules(expression), expression).toEqual([RAW]);
   });
 
   it("allows tokens, transparent, currentColor and ordinary strings", async () => {

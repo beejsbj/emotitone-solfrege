@@ -116,6 +116,11 @@ export const useMusicStore = defineStore(
     let heldCounter = 0;
     const heldAliases = new Map<string, string>();
     const heldOwners = new Set<string>();
+    const invalidationListeners = new Set<(id: string) => void>();
+    function onVoiceInvalidated(listener: (id: string) => void) {
+      invalidationListeners.add(listener);
+      return () => { invalidationListeners.delete(listener); };
+    }
     const stopActivity = registerAudioActivity(() => heldOwners.size > 0);
     const liveAudioClock = createLiveAudioClock(getAudioContext, { onSuspend: boundary => { clearLiveInputs(); livePerformance.close(boundary); } });
     const now = liveAudioClock.now;
@@ -187,6 +192,7 @@ export const useMusicStore = defineStore(
       onOwnerClosed(owner) {
         heldOwners.delete(owner);
         for (const [alias, aliasedOwner] of heldAliases) if (aliasedOwner === owner) heldAliases.delete(alias);
+        for (const listener of invalidationListeners) listener(owner);
       },
       onError(error) { console.error("[Live Audio] Renderer failed", error); },
       onLoadError(instrumentId, reason) {
@@ -260,8 +266,19 @@ export const useMusicStore = defineStore(
       if (tonal.midi == null || !tonal.freq) return null;
       const solfegeIndex = currentScaleNotes.value.indexOf(parsed.noteName);
       // Read through the reactive singleton; caching its raw context here would stale live-input cues.
-      const solfege = pitchSolfegeData(parsed.noteName, { tonic: musicTheory.getCurrentKey(), mode: musicTheory.getCurrentMode() }, visualConfigStore.laBasedMinor);
+      const context = getCurrentNoteContext();
+      const solfege = pitchSolfegeData(parsed.noteName, { tonic: context.key, mode: context.mode }, visualConfigStore.laBasedMinor);
       if (!solfege) return null;
+      const snapshot = {
+        noteName: exactName,
+        frequency: tonal.freq,
+        octave: parsed.octave,
+        keyboardOctave: solfegeIndex === -1 ? parsed.octave : getBaseOctave(parsed.noteName, parsed.octave),
+        solfegeIndex,
+        pitchClassIndex: CHROMATIC_NOTES.indexOf(parsed.noteName),
+        solfege,
+        ...context,
+      };
       // A sleeping/interrupted graph (or route rebuild) must finish before the
       // renderer is selected or the input is submitted. Keep running input sync.
       const selectionEpoch = instrumentStore.selectionEpoch;
@@ -282,16 +299,7 @@ export const useMusicStore = defineStore(
       if (isCancelled() || instrumentStore.isInteractionLocked || instrumentStore.selectionEpoch !== selectionEpoch) return null;
       const owner = `held_${storeId}_${++heldCounter}`;
       const held: HeldPitch = {
-        snapshot: {
-          noteName: exactName,
-          frequency: tonal.freq,
-          octave: parsed.octave,
-          keyboardOctave: solfegeIndex === -1 ? parsed.octave : getBaseOctave(parsed.noteName, parsed.octave),
-          solfegeIndex,
-          pitchClassIndex: CHROMATIC_NOTES.indexOf(parsed.noteName),
-          solfege,
-          ...getCurrentNoteContext(),
-        },
+        snapshot,
         instrument: instrumentStore.currentInstrument,
         shape: instrumentStore.shape,
         velocity,
@@ -465,7 +473,7 @@ export const useMusicStore = defineStore(
       return owner ? livePerformance.setGain(owner, gain, expressionSampleAt(performanceTimestamp)) : false;
     }
 
-    async function releaseNote(noteId?: string) {
+    async function releaseNote(noteId?: string, cancel = false) {
       if (!noteId) {
         clearLiveInputs();
         return;
@@ -474,7 +482,7 @@ export const useMusicStore = defineStore(
       if (owner) {
         heldAliases.delete(noteId);
         heldOwners.delete(owner);
-        livePerformance.release(owner);
+        livePerformance.release(owner, cancel);
       }
       // Any other id (a late release from a cancelled input) never touches another owner.
     }
@@ -569,6 +577,7 @@ export const useMusicStore = defineStore(
       attackNoteWithOctave,
       attackExactPitch,
       releaseNote,
+      onVoiceInvalidated,
       setNotePitchBend,
       setNoteGain,
       releaseAllNotes,

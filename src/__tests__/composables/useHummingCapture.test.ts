@@ -37,6 +37,10 @@ vi.mock("@/services/pitchAnalysis", () => ({
   pitchAnalysisToPatternCandidates: mocks.toCandidates,
 }));
 
+vi.mock("@/stores/keyboardDrawer", () => ({
+  useKeyboardDrawerStore: () => ({ keyboardConfig: { mainOctave: 3 } }),
+}));
+
 vi.mock("@/stores/music", () => ({
   useMusicStore: () => mocks.musicStore,
 }));
@@ -115,7 +119,7 @@ describe("useHummingCapture", () => {
     );
     expect(mocks.importPhrases).toHaveBeenCalledWith(
       expect.any(Array),
-      { key: "D", mode: "dorian", instrument: "piano", bpm: 96, shape: ROOMY },
+      { octave: 3, key: "D", mode: "dorian", instrument: "piano", bpm: 96, shape: ROOMY },
     );
     expect(capture.takeCount.value).toBe(2);
     expect(capture.takeLabels.value).toEqual([

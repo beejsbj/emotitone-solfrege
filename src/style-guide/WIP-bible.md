@@ -48,7 +48,7 @@ Every name, syllable, interval, chord symbol and colour on screen is a cue, and 
 | | **Brand zone** | **Playing zone** |
 | --- | --- | --- |
 | Voice | Jazzy cut-paper poster | Sleek chrome hardware |
-| Colour | Brand papers: Tomato, Mustard, Plum, Cobalt, Pine, Bone | Music Color for pitch, Ink, Ivory and Brass for the controls, plus the local status tint below |
+| Colour | Brand papers: Tomato, Mustard, Plum, Cobalt, Pine, Bone | Music Color for pitch, Ink, Ivory and Brass for the controls, plus the local error treatments below |
 | Surfaces | Brand Logo, Loading Screen, the style guide, moments of identity | Keyboard, CodeStrip Bar, Control Bar, Drawers, PatternReel, top menus, Stage |
 | Feel | Loud, tilted, layered, handmade | Contrasty, precise, tactile, alive under the finger |
 

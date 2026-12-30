@@ -52,12 +52,12 @@ Every name, syllable, interval, chord symbol and colour on screen is a cue, and 
 | Surfaces | Brand Logo, Loading Screen, the style guide, moments of identity | Keyboard, CodeStrip Bar, Control Bar, Drawers, PatternReel, top menus, Stage |
 | Feel | Loud, tilted, layered, handmade | Contrasty, precise, tactile, alive under the finger |
 
-**Brand colour stays out of the playing zone.** The Instrument Picker’s error panel retains the local warm status tint recorded in the [token inventory](DESIGN_SYSTEM_TRACKER.md).
+**Brand colour stays out of the playing zone.** The Instrument Picker’s error panel retains the local warm status tint recorded in the [token inventory](DESIGN_SYSTEM_TRACKER.md). The Code Strip’s existing initialisation error tint remains in the [lint baseline](../../lint/designLawBaseline.json). A baseline entry grants no general colour exception.
 
 **The seam: hardware with paper stuck on it.** In Burooj's words, the stage is hardware, and stickers and cut pieces are planted or stamped on top of it.
 
 - **The chassis is hardware:** Ink surfaces, dark analog wells, Knobs, Joystick, the Lit Keycap Buttons, bars, Drawers, the floating Readout display, and Brass. It is machined, contrasty, and precise.
-- **Applied paper sits on the chassis:** Keys, the Tabs chip in the top menus, and the instrument panel's Stickers. These pieces carry the cut property — cut silhouettes, slight tilts, and hard presses — and it fits them because they are things put onto the instrument.
+- **Applied paper sits on the chassis:** Keys, paper Tabs chips in the top menus, and the instrument panel's Stickers. These pieces carry the cut property — cut silhouettes, slight tilts, and hard presses — and it fits them because they are things put onto the instrument.
 - **Applied paper wears playing-zone colour:** Ink, Ivory, or Music Color. Keys are cut paper in their pitch's colour. Brand papers never come in.
 - **Type crosses both zones.** Lets Jazz carries Stage lettering, Keys, and Knob labels. Panel groups use the label tape described in §7.
 
@@ -75,7 +75,7 @@ So when judging a playing-zone part, first ask whether it is **chassis** or **ap
 Recorded corrections that already enforce this:
 
 - Brand colours are decorative; brass is instrument metal (2026-05-27).
-- The picker keeps Brass off its Stickers (2026-09-08). Alongside the designated Config masters, the [Shape tab and its six unframed Knobs](DESIGN_LOG.md) use Brass (2026-09-21).
+- The picker keeps Brass off its Stickers (2026-09-08). The Brass Tabs chip is an instrument metal treatment. Alongside the designated Config masters, the [Shape tab and its six unframed Knobs](DESIGN_LOG.md) use Brass (2026-09-21).
 - Neutral gray chrome moved onto Ink/Ivory; only hardware wells stay neutral (2026-09-26).
 
 ## 5. Material
@@ -83,7 +83,7 @@ Recorded corrections that already enforce this:
 - **Filled, not outlined.** Borders must be intentional grammar. Many recorded rejections back this: Button's inset ring (2026-08-29), the framed CodeStrip (2026-09-04), the PatternReel housing (2026-09-10), and Card's hairline shell (retired).
 - **Hardware in the playing zone:** dark analog wells, keycap depth, Brass sheen and glow, hard presses. Surfaces are opaque; a translucent bar was accepted once, then made opaque Ink.
 - **Paper in the brand zone:** cut edges, tilts, offsets, torn bands, stacked scraps, in brand colours.
-- **Applied paper in the playing zone:** cut pieces stuck onto the hardware — Keys, Tabs chips, Stickers — in Ink, Ivory, or Music Color (see §3).
+- **Applied paper in the playing zone:** cut pieces stuck onto the hardware — Keys, paper Tabs chips, Stickers — in Ink, Ivory, or Music Color (see §3).
 - **No glass.** No backdrop blur, no frosted panels.
 
 ## 6. Analog and digital
@@ -113,7 +113,7 @@ The playing zone is part hardware, part software. Some units ship in paired edit
 
 Ask these in order:
 
-1. **Which zone is it in?** If it's the playing zone, is it chassis (hardware) or applied paper (cut)? Apart from the picker’s existing error tint, are its colours limited to Ink, Ivory, Brass (chassis only), or the music?
+1. **Which zone is it in?** If it's the playing zone, is it chassis (hardware) or applied paper (cut)? Apart from the picker’s existing error tint, are its colours limited to Ink, Ivory, Brass (hardware, including the Brass Tabs chip), or the music?
 2. Is Brass used only for a master or an instrument part?
 3. Is every outline intentional grammar?
 4. In the playing zone, does its light or motion answer sound or touch?

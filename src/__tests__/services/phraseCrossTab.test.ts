@@ -309,7 +309,8 @@ describe("two tabs, one shelf", () => {
     { localUndo: true, extra: true, remoteUndo: true },
     { localUndo: true, extra: true, remoteUndo: false },
     { localUndo: false, extra: true, remoteUndo: true, reopen: true },
-  ])("keeps retired pitches after Undo before sync %j", ({ localUndo, extra, remoteUndo, reopen }) => {
+    { localUndo: true, extra: true, remoteUndo: true, saveUndo: true },
+  ])("keeps retired pitches after Undo before sync %j", ({ localUndo, extra, remoteUndo, reopen, saveUndo }) => {
     const { a, held } = openFourthCopy();
     a.save();
     const b = openTab();
@@ -317,6 +318,10 @@ describe("two tabs, one shelf", () => {
     const live = { ...context, mode: "major pentatonic" } as const;
     expect(followControls(a.state.book, held, live)).toBe(true);
     if (localUndo) expect(undoLastNote(b.state.book)).toBeTruthy();
+    if (saveUndo) {
+      b.save();
+      a.save();
+    }
     if (extra) {
       pressNote(a.state.book, held, {
         noteId: "extra", wallTime: NOW + 800, context: live, note: "C4", scaleDegree: 1, scaleIndex: 0, octave: 4,

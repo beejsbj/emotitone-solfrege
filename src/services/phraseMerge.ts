@@ -321,7 +321,13 @@ export function mergePhraseStates(
         const agreed = before?.book.phrases.find(phrase => phrase.id === take.id);
         const loaded = agreed?.modeBase ?? (before?.book.takeId === take.id
           && before.book.recorder?.edited === false ? agreed : undefined);
-        for (const source of [local.modeBase, incoming, loaded]) {
+        // Saving Undo first can remove a note even from the agreed copy.
+        // A Kept fork shares note IDs with its immutable source. Use only
+        // that source, in the same context, to fill surviving IDs below.
+        const kept = origin === "kept" && local.derivedFrom?.shelf === "kept"
+          ? mine.phrases.find(phrase => phrase.shelf === "kept" && phrase.id === local.derivedFrom?.id)
+          : undefined;
+        for (const source of [local.modeBase, incoming, loaded, kept]) {
           if (!source || source === snapshot || !sameJson(source.context, snapshot.context)) continue;
           for (const note of source.notes) if (!originals.has(note.id)) originals.set(note.id, note);
         }

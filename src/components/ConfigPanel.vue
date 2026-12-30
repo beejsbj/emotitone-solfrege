@@ -15,7 +15,7 @@
       <TabbedOverlayPanel
         @content-height="drawerContentHeight = $event"
         v-model="activeTab"
-        :tabs="allTabs"
+        :tabs="CONFIG_TABS"
         tab-test-id-prefix="config-tab"
         tabs-aria-label="Configuration sections"
         embedded
@@ -584,10 +584,8 @@ import { useMusicStore } from "@/stores/music";
 import { LOOP_TIMING_RANGE, useLoopTimingStore } from "@/stores/performanceSettings";
 import { useVisualConfigStore } from "@/stores/visualConfig";
 import { BUILT_IN_STAGE_LOOKS } from "@/data/visual-config-presets";
-import {
-  STAGE_CONTROL_GROUPS,
-  type StageControlId,
-} from "@/services/stageAppearance";
+import type { StageControlId } from "@/services/stageAppearance";
+import { CONFIG_TABS, MIDI_TAB, STAGE_DETAIL_TABS } from "./configTabs";
 import {
   DECK_CONTROL_GROUPS,
   GLOBAL_CONTROL_GROUPS,
@@ -629,67 +627,10 @@ const props = defineProps<{
 const emit = defineEmits<{ "content-height": [height: number] }>();
 watch(drawerContentHeight, height => { if (height !== undefined) emit("content-height", height); });
 
-const GLOBAL_TAB = {
-  value: "global",
-  label: "Global",
-  shortLabel: "Global",
-};
-
-const STAGE_TAB = {
-  value: "stage",
-  label: "Stage",
-  shortLabel: "Stage",
-};
-
-const STAGE_DETAIL_TABS = [
-  {
-    value: "scope",
-    label: "Scope",
-    shortLabel: "Scope",
-    description: "Shape the primary musical body and raw-waveform surface.",
-    groups: [STAGE_CONTROL_GROUPS[0]],
-  },
-  {
-    value: "bodies",
-    label: "Note Bodies",
-    shortLabel: "Bodies",
-    description: "Tune the Circle-of-Fifths bodies and how simultaneous notes join.",
-    groups: [STAGE_CONTROL_GROUPS[1]],
-  },
-  {
-    value: "relations",
-    label: "Relations",
-    shortLabel: "Relations",
-    description: "Choose what the Stage explains about simultaneous notes.",
-    groups: [STAGE_CONTROL_GROUPS[4]],
-  },
-  {
-    value: "layers",
-    label: "Layers",
-    shortLabel: "Layers",
-    description: "Balance atmosphere and pitch strings.",
-    groups: [
-      STAGE_CONTROL_GROUPS[2],
-      STAGE_CONTROL_GROUPS[3],
-    ],
-  },
-];
-
-const DECK_TAB = {
-  value: "deck",
-  label: "Deck",
-  shortLabel: "Deck",
-};
-
-const MIDI_TAB = {
-  value: "midi",
-  label: "MIDI",
-  shortLabel: "MIDI",
-  icon: MidiPermissionIcon,
-};
-
 const visualConfigStore = useVisualConfigStore(props.visualConfigPinia);
-const loopTimingStore = useLoopTimingStore(props.visualConfigPinia);
+// A specimen Pinia isolates memory, but a second timing store would
+// still hydrate and write the player's device calibration.
+const loopTimingStore = props.visualConfigPinia ? ref(0) : useLoopTimingStore();
 // This device's Looper calibration, in ms (never part of a Look).
 const loopTiming = computed<number | string | boolean>({
   get: () => loopTimingStore.value,
@@ -702,7 +643,7 @@ const loopTiming = computed<number | string | boolean>({
 const formatLoopTiming = (value: number) => `${value} ms`;
 const keyboardDrawerStore = useKeyboardDrawerStore();
 const musicStore = useMusicStore();
-const activeTab = ref("global");
+const activeTab = ref(CONFIG_TABS[0].value);
 
 const {
   config,
@@ -739,16 +680,8 @@ const {
 
 const builtInLooks = BUILT_IN_STAGE_LOOKS;
 
-const allTabs = computed(() => [
-  GLOBAL_TAB,
-  STAGE_TAB,
-  ...STAGE_DETAIL_TABS,
-  DECK_TAB,
-  MIDI_TAB,
-]);
-
 const activeTabLabel = computed(
-  () => allTabs.value.find((tab) => tab.value === activeTab.value)?.label ?? ""
+  () => CONFIG_TABS.find((tab) => tab.value === activeTab.value)?.label ?? ""
 );
 
 const stageLooksDisabled = computed(

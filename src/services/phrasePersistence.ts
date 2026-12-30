@@ -56,6 +56,8 @@ export function decimateCurve<T extends { timeMs: number }>(points: readonly T[]
 
 function savedNote(note: PatternNote): PatternNote {
   const raw = toRaw(note);
+  // Only curves need a different representation in the saved JSON.
+  if (!raw?.pitchExpression && !raw?.gainExpression) return raw;
   return {
     ...raw,
     ...(raw.pitchExpression && { pitchExpression: decimateCurve(raw.pitchExpression) }),

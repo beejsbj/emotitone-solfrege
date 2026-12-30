@@ -50,7 +50,7 @@ The moats are four things (Claude's reading, confirmed by Burooj on 2026-10-09):
 1. **Feeling first.** Every interval has an emotional voice: the written interval descriptions and Music Color.
 2. **Sketch speed.** Everything played is kept, there is no record button and no DAW, and humming is a sketch too.
 3. **Loops as play.** Play is the loop.
-4. **A pocket instrument.** One-handed on a phone, with Strudel's sound library behind it and its code one tap away.
+4. **A pocket instrument.** One-handed on a phone, with a deep sound library behind it and its code one tap away.
 
 Read this way, the most striking finding is that the founding moat is the least visible. The interval descriptions are never rendered, and the emotion label is off by default.
 
@@ -239,7 +239,7 @@ Use the fewest seams, as high as possible. Five carry this spec. Four already ex
 4. **Style-guide routes in a real browser (the one new harness).** Playwright over the guide routes at 390×844, with editions pinned by query. It runs axe, keyboard walks and screenshot comparison. The guide already mounts the real production sources, so this checks production components. The Stage canvas stays out of pixel diffs.
 5. **Stage scene (later).** A pure scene built per frame from notes, audio frame, settings and time, which renderers only draw. Tested by scene snapshots. The existing pixel tests stay for the field renderer.
 
-CI is the enforcement layer over all five. The audio checks (golden PCM, the parity suite, the Looper receipts) run on the existing audio-lab harness; they are not a sixth seam. Seam 4 starts with axe and keyboard walks in CI, with screenshots uploaded as artifacts. Committed screenshot baselines come later, and only if visual drift recurs, because baselines cost a solo maintainer upkeep every week.
+CI is the enforcement layer over all five. The package test suite runs the worklet and Looper checks in `src/audio/live/` and the frozen effect checks in `audio-lab/reference/`. The Audio testing decision below covers device checks and retired comparisons. Seam 4 starts with axe and keyboard walks in CI, with screenshots uploaded as artifacts. Committed screenshot baselines come later, and only if visual drift recurs, because baselines cost a solo maintainer upkeep every week.
 
 **Glossary.** *UIBeat* is the shared beat clock that drives UI pulses. *Members* are the patterns currently playing in the Looper. *Cyclist* is Strudel's scheduler loop. The *collar* and *chads* are the LED ring and segments around a Knob and the Beat Indicator. A *Sticker* is a cut-paper label primitive. A *Look* is a saved set of visual settings a player can pick.
 
@@ -294,7 +294,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 39. As a learner, I want the Joystick to offer the key's own diatonic sevenths (G7 and Bø7 in C major), so that I hear the key's harmony before borrowed colour.
 40. (Proposed, Burooj's taste.) As a learner, I want chords labelled with Roman numerals beside their names, so that function (I, IV, V) is visible.
 41. As a MIDI pianist, I want notes outside the scale to sound and carry chromatic syllables, so that playing F# in C major isn't silent.
-42. As a hummer, I want an off-key note marked as borrowed, or snapped within a cents tolerance, instead of failing the take, so that humming works with a real voice.
+42. As a hummer, I want each sung pitch rounded to the nearest semitone and marked as borrowed only if that note falls outside the scale, so I can keep the whole take.
 43. As a hummer, I want the live pitch to hold steady near a semitone boundary and ignore octave jumps, so that the Stage doesn't flicker.
 44. As a hummer on a 120 Hz phone, I want pitch stability judged in time, not animation frames, so that behaviour doesn't depend on display rate.
 45. As a player, I want the option to snap a take (hummed or played) to the loop grid with a chosen strength, so that it lines up with the loop.
@@ -459,10 +459,9 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 
   Sharps-only pitch classes may stay as internal lookup keys, but never reach a label.
 - **Minor syllables.** The syllable table is parameterised by a minor convention: do-based by default, la-based selectable. The choice lives in learn settings.
-- **Mode remap.** Remapping a melody to another mode is by pitch. When the two scales have the same number of degrees, map by degree. Otherwise:
-  - snap each note to the nearest tone of the target scale;
-  - ties go to the lower pitch, as #140 already does;
-  - a note with no near target becomes borrowed, keeping its pitch and taking its chromatic syllable.
+- **Mode remap.** Returning to the original mode restores the original notes exactly, including borrowed notes. For a different mode, use the original pitches and compare the two scales by degree count. Break ties in favour of the lower pitch.
+  - **Same count.** Map scale tones by degree. For a borrowed pitch, map the two degrees that enclose it, including across the octave boundary. Choose the nearest target tone inside that interval, including its endpoints, even if it is more than a semitone away. Two pitches may coincide after mapping, but their order cannot reverse.
+  - **Different counts.** Snap to the nearest target tone within one semitone. If none is that close, keep the pitch as borrowed and use its chromatic syllable.
 
   The pattern mode switch, phrase-book follow, and Looper bending all call this one function. If Looper slices merge first, a follow-up replaces their local bending policy with it.
 - **Stored formats are not changed by this workstream.** Identity is derived at read time from what is already stored (pitch plus context). Moving stored notes to a degree-first format is a separate, migration-gated decision (W6).
@@ -475,7 +474,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 - **The Joystick's character set** gains a diatonic-sevenths option; the current jazz character remains. Roman numerals are derived from the degree and the chord quality.
 - **MIDI** plays out-of-scale notes and labels them through the identity module.
 - **Humming.**
-  - Import never throws on an out-of-key pitch. Notes within ±40 cents of a scale tone snap to it; others become borrowed. The live lane uses the same rule instead of dropping pitches (S141).
+  - Import never throws on an out-of-key pitch. Both import and the live lane round to the nearest semitone first. A note is borrowed only when that rounded pitch class falls outside the scale. Cents describe intonation and do not determine membership (S141).
   - The live pitch gate confirms a new semitone only past about 60 cents of hysteresis, over a time window rather than a frame count, and suppresses single-frame octave jumps.
   - Velocity comes from the voice's RMS, not the detector's confidence.
   - Recording length is capped (default 60 s) with a visible countdown.
@@ -510,7 +509,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 
 - **Tabs** gets roving-tabindex keyboard handling (arrows, Home, End), ported from lab #102. The test that asserts the broken state is rewritten to assert keyboard reachability.
 - **Range Knobs** get slider semantics: role, tabindex, value now/min/max/text, arrows and Page keys, and Home/End. Option Knobs keep theirs. The Readout stays decorative; the value is announced through aria-valuetext on the control.
-- **Note label colour** is chosen from the fill's OKLCH lightness via the Music Color authority (ink below a threshold, ivory above), not from whether the note is an accidental.
+- **Note label colour** is chosen from the fill's OKLCH lightness via the Music Color authority (Ivory on darker fills below the threshold, Ink on lighter fills at or above it), not from whether the note is an accidental.
 - **Contrast floor:** text that is inactive but enabled moves to the 4.5:1 token. LED and crown marks meet 3:1 against their surround. Focus rings use a dual ring (inner Ink, outer Ivory) that reaches 3:1 on every cap material.
 - **Touch size:** a hit-size token (44px) is applied as an invisible hit area on Buttons and other small controls, separate from the visual size. Play/Stop keeps the invariant hit box while its face scales. A compact/comfortable setting changes visual density but never goes below the hit minimum.
 - **Inputs** use at least 16px text on iOS, and banners use readable sizes and tokens.
@@ -524,7 +523,7 @@ CI is the enforcement layer over all five. The audio checks (golden PCM, the par
 - **All Stage motion uses elapsed time** (dt) from the frame clock. Lifecycle timestamps use the same clock rather than wall time.
 - **The render loop idles** when there are no notes and no audio energy, when the page is hidden, and when Visuals are off.
 - **Adaptive quality.** The performance monitor's "poor" tier lowers the field resolution, drops blur filters, and turns off non-essential layers. The cost of the body-subtree mutation observer and of canvas filter support on iOS Safari are measured, and fallbacks are added where filters are unsupported.
-- **Frame budget.** A frame-budget check runs on one named phone and one mid-range laptop. It records frame pacing for an idle Stage, a held chord, and a playing loop (S144). The audio phone gate does not cover frames, so this runs beside it.
+- **Frame budget.** A frame-budget check runs on one named phone and one mid-range laptop. It records frame pacing for an idle Stage, a held chord, and a playing loop (S144). The audio phone gate reports frame pacing during its soak. Run the separate idle, chord and loop comparisons alongside it.
 - **Audio context:**
   - It resumes from any non-running state, including iOS "interrupted", on the next user gesture or visibility return.
   - The audio session is set to playback where the API exists.
@@ -566,7 +565,7 @@ Burooj signs off once on the codec design and on the backup-and-restore rule. Af
   - Note ingestion has one path (the timeline), replacing the mix of events and polling.
   - Specimens drive the same builder without a second app.
   - This is the largest refactor in the spec. It lands after W2 and W4.
-- **Colour plumbing.** The Music Color authority returns numeric colour to renderers. Colours are memoised per (degree, octave, phase bucket). The one-pixel colour readback and the string alpha edits are removed.
+- **Colour plumbing.** The Music Color authority returns numeric colour to renderers. Cache a sampled colour by its input kind, pitch or degree, octave and phase bucket. Scope entries to the tonic, ordered scale intervals, mapping, off-scale policy and full colour recipe, including lightness and chroma. A configuration revision can stand in for those inputs if it changes with every one of them. Keep independent providers isolated and include any surface adjustments applied before caching. The one-pixel colour readback and the string alpha edits are removed.
 - **The complementary accent** is removed from the colour authority and its types. Open #136 is the place for it.
 - **Dead Stage code is deleted:** the legacy body fallback, the circle-of-fifths placement overwritten after every attack, and the migration inside the render loop. That migration moves to the store's codec.
 - **Config is regrouped into Learn and Look.**
@@ -663,8 +662,8 @@ The engine track is ticketed separately.
   The other dependency patches (soundfont variant ordering and the CodeMirror selection fix) were judged sound and need no action.
 - **Costs:**
   - Owning superdough means tracking upstream by hand.
-  - Moving square and saw into the worklet changes their sound slightly; this was the reason #90 routed them back to Superdough for parity. Parity is re-checked with the existing parity suite.
-  - Holding Looper merges for the phone gate costs about a day. Skipping it would risk reworking slices 3–4 onto the fallback.
+  - Moving square and saw into the worklet changes their sound slightly; this was the reason #90 routed them back to Superdough for parity. Use the worklet oscillator tests and the frozen comparison results for reference.
+  - Holding Looper merges for the phone gate costs about a day. Skipping it would risk discovering worklet problems only after later slices depend on them.
 
 ### W10 Licence, content and docs
 
@@ -686,7 +685,7 @@ The engine track is ticketed separately.
   - The README gets a short description.
   - The repository router gains product, audio and music-theory routing plus the verification rules.
   - The pattern-system doc's status is updated.
-- **Stale PRs:** #33, #34, #35 and #40 are closed with comments linking to this spec. #64 is merged. #67 is re-validated against main, then merged or closed. #122 is reviewed. The matching Linear issues (BJS-413/414/415 and the MIDI session) are updated.
+- **Stale PRs:** #33, #34, #35 and #40 are closed with comments linking to this spec. #64 is merged. #67 closed with its remaining findings tracked as BJS-514/515/516. #122 is reviewed. The matching Linear issues (BJS-413/414/415 and the MIDI session) are updated.
 
 ### Sequencing
 
@@ -709,7 +708,7 @@ The engine track is ticketed separately.
    - The Keyboard, PerformanceDeck and Code Strip splits, followed by the import-boundary lint.
    - The "primitives" rename.
    - The Stage scene.
-   - The W9 rhythm-engine consolidation, UIBeat from the transport, the anchor fix and superdough ownership.
+   - The W9 worklet rhythm engine, UIBeat from the transport and the audio-clock anchor fix. Decision 3 retired the superdough ownership task.
    - On devices: the frame budget and W5's memory work. These use what the Phase 0 phone gate measured.
 6. **Phase 5, cues:** the cue stories (97–109), and the Compositions lab top-down.
 
@@ -717,7 +716,7 @@ The Looper slices continue in parallel under W9's conditions. No further slice m
 
 This sequencing changes the plan proposed on 2026-10-06 in one place:
 - **Phase 1's deadline** was "before Looper slice 2". Slices 2 and 3 are already open (#139, #140), so the gate is now "before slice 4 ships bending".
-- The 10-06 plan's "pass the real-phone check first" is kept and moved earlier than the Looper brief has it. The brief puts the gate at slice 5; this spec puts it in Phase 0. A day of measurement decides whether slices 3–4 stand or move to the fallback transport.
+- The 10-06 plan's "pass the real-phone check first" is kept and moved earlier than the Looper brief has it. The brief puts the gate at slice 5; this spec puts it in Phase 0. If the gate fails, fix the worklet engine and repeat the device checks before continuing.
 
 **Execution routing:**
 - Mechanical work goes to Sol 6.1, once its Codex credit returns on 2026-10-10.
@@ -742,7 +741,10 @@ This sequencing changes the plan proposed on 2026-10-06 in one place:
 - **Persistence:** each codec is round-tripped with captured real payloads and migration fixtures. Tests cover sparse-override reconciliation against known old defaults, an over-budget phrase book showing "Shelf full", and a simulated quota error surfacing to the UI. Prior art: the instrument persistence and phrase migration tests.
 - **Browser seam:** Playwright, axe and keyboard walks, plus reviewed screenshots at 390px with editions pinned, the Stage masked. Prior art: the audio lab's headless Chrome harness and the style guide's real-source specimens.
 - **Stage:** scene snapshot tests for the pure scene builder. Dt tests run at 60 Hz and 120 Hz and assert equal motion per second. A DPR test asserts the backing store size. Prior art: the stage runtime tests and the canvas pixel tests (kept).
-- **Audio:** golden-PCM tests of the worklet core rendered offline. UIBeat-phase tests assert that live Repeat/Arp and loop members pulse the UI on the transport grid. An anchor-drift test simulates a long session and asserts recorded positions stay on the audio clock. The existing parity suite and the Looper transport receipts run on schedule. The phone gate runs the same receipts on devices. Prior art: the core and bridge unit tests, the parity suite, and #140's receipts.
+- **Audio:** golden-PCM tests of the worklet core rendered offline. UIBeat-phase tests assert that live Repeat/Arp and loop members pulse the UI on the transport grid. An anchor-drift test simulates a long session and asserts recorded positions stay on the audio clock. Keep these checks in the recurring verification plan:
+  - Run `bun run test:run src/audio/live audio-lab/reference/effectGoldens.test.ts audio-lab/reference/effectBrowser.test.ts` for core and oscillator PCM, bridge behavior, transport receipts and effect comparisons. The browser case needs Chrome. The full CI suite includes these on pull requests and main pushes. There is no separate scheduled workflow.
+  - For device checks, run the phone gate at `/lab/phone-gate` on the preview. Record the device, build, timing, underruns, memory and listening observations separately from the offline results.
+  - BJS-495 retired the old renderer comparisons. Keep their results in `audio-lab/parity/` as historical evidence. Port any new parity case to a synthetic worklet fixture or a frozen effect reference before adding it to the recurring checks.
 - **Accessibility units:** keyboard tests for Tabs and range Knobs in the DOM project. Contrast tests compute ratios from the real tokens and from the Music Color authority's output for label colours.
 
 ## Out of Scope
@@ -762,7 +764,7 @@ This sequencing changes the plan proposed on 2026-10-06 in one place:
 **Changed while executing (2026-10-09/10).**
 
 - Engine design merged (#151, `docs/research/worklet-engine.md`): scheduling runs on the audio thread inside the live worklet core; reverb (2 s convolution) and delay stay native Web Audio nodes fed by worklet sends, and only the low-pass moves into the worklet (BJS-486). BJS-486 also owns the AudioContext, master gain and effect buses; BJS-485 provides UIBeat's new producer.
-  Superdough goldens are frozen before BJS-495, which also retires `src/types/strudel.d.ts`, the audio-lab harnesses and the main-thread rhythm engine. Spike #150 stays a draft.
+  Superdough goldens are frozen before BJS-495, which also retires `src/types/strudel.d.ts`, the lab harnesses that depended on the retired packages and the main-thread rhythm engine. Spike #150 stays a draft.
 - BJS-492 (read-only HighlightStrip) now blocks BJS-485, so hand edits can't silently stop changing the sound.
 - Soundfonts: 105 of 125 default GM fonts carry no stated licence (inherited); the hosting choice is Burooj's (BJS-488). Supersaw/pulse have no owner (question on BJS-487).
 - Square/saw play live on the worklet (#161), with a temporary 0.85 gain to match superdough's band-limited level until BJS-485.
@@ -772,7 +774,7 @@ This sequencing changes the plan proposed on 2026-10-06 in one place:
 - Design-law lint (#158 when merged): baselines are counted per file and rule and can only shrink; deliberate obfuscation (e.g. assembled import paths) is out of scope for lint.
 - Licence inputs for BJS-496: GSAP's custom licence and the unverified Let's Jazz font licence (finding on BJS-478).
 - Mode remap (#165): the W2 rule gained one constraint. Between same-size scales, a borrowed note stays between the images of its neighbouring degrees, so contour can collapse but never reverse (found in review: C major blues F F E E would otherwise rise in minor blues).
-- Humming (#171): a detected pitch rounds to the nearest semitone and is borrowed only if that pitch class is outside the scale. The ±40-cent snap in S42 can never apply (the nearest semitone is always within 50 cents), and intonation error is not key membership.
+- Humming (#171): a detected pitch rounds to the nearest semitone and is borrowed only if that pitch class is outside the scale. This supersedes the earlier ±40-cent tolerance in S42. For example, C sung 45 cents sharp still rounds to C in C major.
 - PR #67 closed; its three live findings are BJS-514/515/516.
 - Moat 4 reads "a deep sound library" in AGENTS.md/the bible, since Strudel's library is leaving (Decision 3, #151).
 
@@ -814,7 +816,7 @@ This sequencing changes the plan proposed on 2026-10-06 in one place:
 - **Risks:**
   - The bundle split and the scene refactor touch many files; land them behind tests from W1 first.
   - The persistence migrations are the irreversible part of this spec.
-  - The phone gate may fail on low-end Android because of main-thread starvation; the worklet-scheduled fallback in W9 is the plan for that.
+  - Main-thread starvation on low-end Android may fail the phone gate. Identify where events stall, fix the worklet or its input path and rerun the same workload before further Looper slices land.
 
 ## Appendix: traceability
 
@@ -963,7 +965,7 @@ Every finding, direction and idea from the two retrospectives, the verifiers, an
 | Product, Fable | New persisted keys without versions; quota swallowed; count-based cap | S84, S82, S83 |
 | Product, Fable | Keyboard grew with expression | S55 |
 | Product, Fable | #92 reach: no expression on fallback; MIDI parses only on/off; export approximates | S116, S114, W9 |
-| Product, Fable | Stale PRs: close four, merge #64 and #67 | S23, S24 |
+| Product, Fable | Stale PRs: close four, merge #64, track the remaining findings from closed #67 | S23, S24 |
 | Product, Fable | #95 adds a sample download to boot | W5 (deferred to first input) |
 | Product, Fable | Directions: correctness-first; decide instrument or teacher and write it into the bible; Strudel with direct Patterns, export-only notation, UIBeat and Stage on the scheduler clock | Sequencing; Decision 2, S138; Decisions 3 and 4, S139 |
 | Product, Fable | Ideas: sing-back from the phrase book; drone as a pinned member; byte cap with "shelf full"; degree-plus-accidental identity; suite wall-time budget | OoS; S101; S83; W2; S4 |

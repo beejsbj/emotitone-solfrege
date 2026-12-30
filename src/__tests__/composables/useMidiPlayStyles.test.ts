@@ -20,6 +20,7 @@ import { SCHEDULED_LIVE_MIDI_EVENT } from "@/services/livePerformance";
 /** The worklet starts a styled pulse at the press's own frame (no grid while nothing loops). */
 const onset = (offset = 0) => offset;
 let stopFollowing: () => void;
+let renderOnCommand: boolean;
 
 const EPOCH = 1_800_000_000_000;
 let pinia: Pinia;
@@ -42,9 +43,10 @@ function packet(status: number, pitch: number, velocity = 100) {
 
 function notesWithTimestamps() {
   const messages = midiMessages
-    .map(({ message, timestamp, index }) => ({
+    .map(({ message, timestamp, sentAt, index }) => ({
       message,
-      timestamp: typeof timestamp === "number" ? timestamp : 1e12 + index,
+      // A late attack is delivered immediately, before the next scheduled gate.
+      timestamp: timestamp ?? sentAt,
       index,
     }))
     .filter(({ message: [status] }) => (status & 0xf0) === 0x90 || (status & 0xf0) === 0x80)
@@ -153,7 +155,17 @@ describe("live play styles through MIDI input and the ROLI output mirror", () =>
     } as AudioContext));
     // The real worklet core, rendered on the test's clock.
     seat.listeners.clear();
-    stopFollowing = attachLiveCore(seat).follow(() => performance.now() / 1000);
+    // follow() reaches but excludes the current frame. Process that frame
+    // after the command burst so admission at t=0 can reach the output at t=0.
+    renderOnCommand = true;
+    const live = attachLiveCore(seat, {
+      afterCommand() {
+        if (!renderOnCommand) return;
+        const through = (performance.now() + 1) / 1000;
+        setTimeout(() => live.renderTo(through), 0);
+      },
+    });
+    stopFollowing = live.follow(() => performance.now() / 1000);
 
     input = { id: "roli-input", name: "LUMI Keys", state: "connected", onmidimessage: null };
     midiMessages = [];
@@ -218,6 +230,19 @@ describe("live play styles through MIDI input and the ROLI output mirror", () =>
       expect(velocity).toBe(pitch === 60 ? 19 : 113);
     }
     expect(new Set(attacks.map(({ message }) => message[1]))).toEqual(new Set([60, 64]));
+  });
+
+  it("sends a late first pulse immediately and keeps later Repeat deadlines", async () => {
+    renderOnCommand = false;
+    useMusicStore().setPlayMode("repeat:16");
+    await connect();
+    packet(0x90, 60);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(scheduledNotes()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    const notes = midiMessages.filter(({ message: [status] }) => [0x80, 0x90].includes(status & 0xf0));
+    expect(notes.find(({ timestamp }) => timestamp === undefined)?.sentAt).toBe(1);
+    expect(played().heard).toEqual([[0x90, 60, 1], [0x80, 60, 100], [0x90, 60, 125], [0x80, 60, 225]]);
   });
 
   it("does not resend delivered ROLI configuration when rhythmic queues change", async () => {

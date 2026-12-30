@@ -486,9 +486,17 @@ export function releaseNote(
     duration,
   };
 
-  // Completion order can differ from onset order; keep notes onset-sorted.
-  const insertAt = phrase.notes.findIndex((existing) => existing.pressTime > note.pressTime);
-  phrase.notes.splice(insertAt < 0 ? phrase.notes.length : insertAt, 0, note);
+  // Most releases append. Walk back only over later onsets, keeping ties in release order.
+  const notes = phrase.notes;
+  let insertAt = notes.length;
+  for (let i = notes.length - 1; i >= 0; i--) {
+    const onset = notes[i]?.pressTime;
+    // A damaged saved entry has no position in time. Keep it and look past it.
+    if (!Number.isFinite(onset)) continue;
+    if (onset <= note.pressTime) break;
+    insertAt = i;
+  }
+  notes.splice(insertAt, 0, note);
   phrase.duration = Math.max(phrase.duration, note.releaseTime);
 
   if (phrase.id === book.takeId) {

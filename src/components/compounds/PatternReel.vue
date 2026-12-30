@@ -157,6 +157,7 @@ const resolvedLabel = computed(() => {
 });
 
 let pointerId: number | null = null;
+let pointerTitle: Element | null = null;
 let pointerStartX = 0;
 let pointerStartY = 0;
 let pointerLastY = 0;
@@ -479,6 +480,7 @@ function cancelPendingInteraction(preserveReveal = false) {
     reelRoot.value.releasePointerCapture(pointerId);
   }
   pointerId = null;
+  pointerTitle = null;
   pointerStartedRevealed = false;
   horizontalGestureRejected = false;
 }
@@ -629,6 +631,7 @@ function handlePointerDown(event: PointerEvent) {
   const startedRevealed = revealHeld.value;
   cancelPendingInteraction(true);
   pointerId = event.pointerId;
+  pointerTitle = event.target.closest(".pattern-strip__identity");
   pointerStartedRevealed = startedRevealed;
   pointerStartX = event.clientX;
   pointerStartY = event.clientY;
@@ -657,6 +660,11 @@ function handlePointerMove(event: PointerEvent) {
       return;
     }
     if (axis !== "vertical") return;
+    // A mouse focuses the title after pointerdown. Keep its arrow keys on
+    // the reel before dragging disables the button and the browser blurs it.
+    if (pointerTitle && document.activeElement === pointerTitle) {
+      reelRoot.value?.focus({ preventScroll: true });
+    }
     dragging.value = true;
     if (pointerStartedRevealed) {
       clearTimeout(collapseTimer);
@@ -682,6 +690,7 @@ function finishPointer(event: PointerEvent, cancelled = false) {
   const delta = dragDistance.value;
   const resumeRevealAfterCancel = wasDragging && cancelled && pointerStartedRevealed;
   pointerId = null;
+  pointerTitle = null;
   pointerStartedRevealed = false;
   horizontalGestureRejected = false;
   dragging.value = false;

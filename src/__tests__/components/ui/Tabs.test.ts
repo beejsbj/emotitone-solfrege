@@ -4,6 +4,7 @@ import { defineComponent, h, markRaw, nextTick, ref } from "vue";
 import Tabs from "@/components/primatives/Tabs.vue";
 import { EDITION_FAMILIES } from "@/composables/useEditionFamily";
 import tabsSource from "@/components/primatives/Tabs.vue?raw";
+import TabbedOverlayPanel from "@/components/TabbedOverlayPanel.vue";
 import TabsPage from "@/style-guide/TabsPage.vue";
 
 const TestIcon = markRaw({ template: "<svg />" });
@@ -198,16 +199,31 @@ describe("Tabs", () => {
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
   });
 
-  it("renders fourteen stress-case destinations and excludes retired floatingPopup", () => {
+  it("renders the production Config destinations in order and excludes retired floatingPopup", () => {
     const wrapper = mount(TabsPage);
     const stress = wrapper.get('[aria-label="Configuration stress-case tabs"]');
     const destinations = stress.findAll('[data-testid^="tabs-page-config-"]');
 
-    expect(destinations).toHaveLength(14);
+    expect(destinations.map(tab => tab.attributes("data-testid"))).toEqual(
+      ["global", "stage", "scope", "bodies", "relations", "layers", "deck", "midi"]
+        .map(value => `tabs-page-config-${value}`),
+    );
+    expect(destinations[0].attributes("aria-selected")).toBe("true");
     expect(destinations.map((tab) => tab.attributes("data-testid"))).not.toContain(
       "tabs-page-config-floatingPopup",
     );
     wrapper.unmount();
+  });
+
+  it("still renders fourteen destinations on a long synthetic rail", () => {
+    const items = Array.from({ length: 14 }, (_, index) => ({
+      value: String(index), label: `Item ${index}`, shortLabel: String(index),
+    }));
+    const wrapper = mount(TabbedOverlayPanel, {
+      props: { tabs: items, modelValue: "13", tabTestIdPrefix: "long-rail", tabsAriaLabel: "Long rail" },
+    });
+    expect(wrapper.findAll('[data-testid^="long-rail-"]')).toHaveLength(14);
+    expect(wrapper.get('[data-testid="long-rail-13"]').attributes("aria-selected")).toBe("true");
   });
 
   it("reveals the active destination again after the viewport resizes", async () => {

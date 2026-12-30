@@ -27,7 +27,15 @@ const topDrawerRef = ref<
 >(null);
 let selectionGeneration = 0;
 
+/** A controlled library can drive the whole picker without starting the audio engine. */
+type PickerSource = Pick<ReturnType<typeof useInstrumentStore>,
+  "currentInstrument" | "warmingInstrument" | "isInteractionLocked" | "warmupMessage"
+  | "lastWarmupError" | "lastWarmupErrorInstrument" | "isInstrumentWarming" | "isInstrumentReady"
+  | "setInstrument" | "synthControls" | "setSynthControl" | "resetSynthControls"
+> & { readonly sounds: readonly string[] };
+
 interface Props {
+  source?: PickerSource;
   currentInstrument?: string;
   onSelectInstrument?: (instrumentId: string) => void;
   onClose?: () => void;
@@ -51,7 +59,7 @@ const emit = defineEmits<{
 
 watch(drawerContentHeight, height => { if (height !== undefined) emit("content-height", height); });
 
-const instrumentStore = useInstrumentStore();
+const instrumentStore = props.source ?? useInstrumentStore();
 const currentInstrumentId = computed(
   () => props.currentInstrument || instrumentStore.currentInstrument
 );
@@ -168,14 +176,20 @@ function syncActiveTabToInstrument(instrumentId: string) {
 }
 
 onMounted(async () => {
-  try {
-    await instrumentStore.initializeInstruments();
-    await ensureSoundfontCatalog();
-  } catch {
-    // The global loading flow already reports degraded initialization. Keep
-    // the chooser usable for whatever sounds were registered successfully.
+  let sounds: readonly string[];
+  if ("sounds" in instrumentStore) {
+    sounds = instrumentStore.sounds;
+  } else {
+    try {
+      await instrumentStore.initializeInstruments();
+      await ensureSoundfontCatalog();
+    } catch {
+      // The global loading flow already reports degraded initialization. Keep
+      // the chooser usable for whatever sounds were registered successfully.
+    }
+    sounds = getRegisteredSounds();
   }
-  allSounds.value = getRegisteredSounds()
+  allSounds.value = sounds
     .filter((sound) => categorise(sound) !== null)
     .sort();
   if (activeTab.value !== "shape") syncActiveTabToInstrument(currentInstrumentId.value);

@@ -95,6 +95,100 @@ describe("pattern persistence serializer", () => {
     store.removeEventListeners();
   });
 
+  it.each([null, 0])("records across a damaged entry (%s) without losing onset order", async (entry) => {
+    const seed = makeStore();
+    const book = JSON.parse(serializePatternsState(seed.book));
+    book.phrases[0].notes = [createNote(1), entry];
+    storage.setItem("phrases", JSON.stringify({ $version: PHRASE_FORMAT_VERSION, data: { book, isRecordingEnabled: true } }));
+    seed.$dispose();
+
+    const store = makeStore();
+    try {
+      const detail = { noteId: "new", noteName: "C4", solfegeIndex: 0, octave: 4, frequency: 261.63, velocity: 0.8 };
+      store.handleNotePressed(new CustomEvent("note-played", { detail: { ...detail, timestamp: 1000 } }));
+      store.handleNoteReleased(new CustomEvent("note-released", { detail: { ...detail, timestamp: 1100 } }));
+      await nextTick();
+      const saved = JSON.parse(storage.getItem("phrases")!).data.book;
+      expect(saved.phrases[0].notes).toEqual([
+        expect.objectContaining({ note: "C4", pressTime: 0, duration: 100 }),
+        createNote(1), entry,
+      ]);
+      expect(saved.recorder.liveNoteIds).toEqual([saved.phrases[0].notes[0].id]);
+    } finally {
+      store.$dispose();
+    }
+  });
+
+  it("autosaves isolated note edits, including nested curves and same-id replacements", async () => {
+    const store = makeStore();
+    const savedTake = () => JSON.parse(storage.getItem("phrases")!).data.book.phrases[0];
+    try {
+      store.take.notes.push({
+        ...createNote(0),
+        articulation: { attack: 0.01, decay: 0.1, sustain: 1, release: 0.2 },
+        pitchExpression: [{ timeMs: 0, cents: 0 }, { timeMs: 100, cents: 10 }],
+      });
+      store.take.modeBase = { notes: [createNote(0)], context: store.takeContext };
+      await nextTick();
+
+      store.take.notes[0].articulation!.release = 0.4;
+      await nextTick();
+      expect(savedTake().notes[0].articulation.release).toBe(0.4);
+
+      store.take.notes[0].pitchExpression![1].cents = 25;
+      await nextTick();
+      expect(savedTake().notes[0].pitchExpression[1].cents).toBe(25);
+
+      store.take.modeBase.notes[0].velocity = 0.3;
+      await nextTick();
+      expect(savedTake().modeBase.notes[0].velocity).toBe(0.3);
+
+      store.take.notes[0] = createNote(0);
+      await nextTick();
+      expect(savedTake().notes[0]).toEqual(createNote(0));
+      store.take.notes[0].velocity = 0.6;
+      await nextTick();
+      expect(savedTake().notes[0].velocity).toBe(0.6);
+    } finally {
+      store.$dispose();
+    }
+  });
+
+  it.each([
+    { field: "notes", entry: 0 },
+    { field: "modeBase", entry: 0 },
+    { field: "modeBase", entry: null },
+    { field: "liveNoteIds", entry: {} },
+  ])("autosaves unrelated edits after loading malformed $field ($entry)", async ({ field, entry }) => {
+    const seed = makeStore();
+    const kept = { ...seed.take, id: "kept-1", shelf: "kept", notes: [createNote(1)] };
+    const book = JSON.parse(serializePatternsState({ ...seed.book, phrases: [seed.take, kept] }));
+    if (field === "notes") book.phrases[0] = { ...book.phrases[0], number: 1, notes: [entry] };
+    if (field === "modeBase") book.phrases[0].modeBase = { context: seed.takeContext, notes: [entry] };
+    if (field === "liveNoteIds") book.recorder.liveNoteIds = entry;
+    storage.setItem("phrases", JSON.stringify({ $version: PHRASE_FORMAT_VERSION, data: { book, isRecordingEnabled: true } }));
+    seed.$dispose();
+
+    const store = makeStore();
+    try {
+      // Let desk recovery finish so only this nested edit can trigger the save.
+      await nextTick();
+      await nextTick();
+      store.book.phrases.find((phrase) => phrase.id === kept.id)!.notes[0].velocity = 0.3;
+      await nextTick();
+      const saved = () => JSON.parse(storage.getItem("phrases")!).data.book;
+      expect(saved().phrases[1].notes[0].velocity).toBe(0.3);
+      const id = store.library[0].id;
+      expect(store.renamePhrase(id, "New name")).toBe(true);
+      await nextTick();
+      expect(saved().libraryNames[id]).toBe("New name");
+      expect(saved().phrases[0]).toEqual(book.phrases[0]);
+      expect(saved().recorder.liveNoteIds).toEqual(book.recorder.liveNoteIds);
+    } finally {
+      store.$dispose();
+    }
+  });
+
   it("leaves malformed persisted JSON on safe defaults and allows a later save", async () => {
     storage.setItem("phrases", "{ malformed");
     const store = makeStore();

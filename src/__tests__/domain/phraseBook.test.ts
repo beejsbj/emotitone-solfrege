@@ -182,6 +182,16 @@ describe("phrase book: recording", () => {
     expect(getTake(book).notes.map((note) => note.scaleIndex)).toEqual([0, 4]);
   });
 
+  it("keeps simultaneous onsets in release order when a chord overlaps later notes", () => {
+    const low = press(0);
+    const high = press(4);
+    releaseNote(book, held, high, clock + 50, {}, newId);
+    clock += 100;
+    play([1, 2]);
+    releaseNote(book, held, low, clock, {}, newId);
+    expect(getTake(book).notes.map((note) => note.scaleIndex)).toEqual([4, 0, 1, 2]);
+  });
+
   it("closes the take to Recent after a tempo-aware silence", () => {
     play([0, 1, 2]);
     const first = book.takeId;

@@ -27,6 +27,7 @@ vi.mock("@/stores/music", () => {
     parseNoteInput: vi.fn(() => ({ solfegeIndex: 0, octave: 4 })),
     getNoteName: vi.fn(() => "C4"),
     attackExactPitch: vi.fn().mockResolvedValue("midi-note-id"),
+    onVoiceInvalidated: () => () => undefined,
     releaseNote: vi.fn(),
   };
   return {

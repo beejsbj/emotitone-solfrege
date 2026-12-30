@@ -46,6 +46,8 @@ export function livePlaybackOn(seat: LiveSeat) {
 }
 
 export interface LiveCoreOptions {
+  /** Called after a renderer command, e.g. to schedule the current quantum. */
+  afterCommand?: () => void;
   /** Frames per second of the offline core. */
   sampleRate?: number;
   /** What the core holds (default piano, triangle, sine): an id is a sine oscillator; or a prepared instrument as is. */
@@ -86,7 +88,11 @@ export function attachLiveCore(seat: LiveSeat, options: LiveCoreOptions = {}) {
     core.command({ type: "shape", envelope: next.envelope }, frame);
     core.command({ type: "effects", shaping: next }, frame);
   };
-  const command = (next: Parameters<LiveAudioCore["command"]>[0]) => { sync(); core.command(next, frame); };
+  const command = (next: Parameters<LiveAudioCore["command"]>[0]) => {
+    sync();
+    core.command(next, frame);
+    options.afterCommand?.();
+  };
   seat.renderer = {
     press: (ownerId, notes) => command({ type: "press", ownerId, notes }),
     release: (ownerId, cancel) => command(cancel ? { type: "release", ownerId, cancel } : { type: "release", ownerId }),

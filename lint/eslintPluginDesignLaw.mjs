@@ -32,7 +32,8 @@ function budgeted({ baselineKey, description, violation, collect }) {
       const file = relativeToRoot(filename);
       const found = [];
       const add = (node, text) => found.push({ node, found: text });
-      const visitor = collect({ add, file });
+      const sourceCode = context.sourceCode ?? context.getSourceCode();
+      const visitor = collect({ add, file, sourceCode });
 
       const flush = (programNode) => {
         const verdict = judge(baselineKey, file, found.length);
@@ -54,8 +55,8 @@ function budgeted({ baselineKey, description, violation, collect }) {
         }
       };
 
-      const services = context.sourceCode?.parserServices ?? context.parserServices;
-      const ast = (context.sourceCode ?? context.getSourceCode()).ast;
+      const services = sourceCode.parserServices ?? context.parserServices;
+      const ast = sourceCode.ast;
       if (services?.defineTemplateBodyVisitor && ast.templateBody) {
         // The template is walked after the script's Program:exit, so flush when its root element exits.
         return services.defineTemplateBodyVisitor(
@@ -90,6 +91,11 @@ const computedForCallback = (node) => isComputedCall(node.parent) ? node.parent 
 function isComputedReturn(node) {
   for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
     if (parent.type === "ConditionalExpression" && parent.test === child) return false;
+    // A membership test guards the colour. Keep checking value-producing
+    // calls on either side of a logical expression, including || and ??.
+    if (parent.type === "LogicalExpression" && parent.operator === "&&" && parent.left === child &&
+      child.type === "CallExpression" && child.callee.type === "MemberExpression" && !child.callee.computed &&
+      ["includes", "has"].includes(child.callee.property.name)) return false;
     if (parent.type === "ReturnStatement") {
       let callback = parent.parent;
       while (callback && !["ArrowFunctionExpression", "FunctionExpression"].includes(callback.type)) callback = callback.parent;
@@ -268,7 +274,42 @@ const objectAttributes = (node) => node?.type === "ObjectExpression" ? node.prop
   .filter((property) => property.type === "Property")
   .map((property) => ({ name: property.key.name ?? property.key.value, value: attributeValue(property.value) })) : [];
 
-function bespokeButton({ add }) {
+/** Resolve only a plain constant whose uses cannot change its attributes. */
+function boundObject(node, sourceCode) {
+  if (node?.type !== "Identifier") return node;
+  let variable;
+  const template = node.parent.type === "VExpressionContainer";
+  if (template) {
+    // v-for and slot variables shadow script setup, even on nested elements.
+    if (!node.parent.references.some(ref => ref.id === node && !ref.variable)) return;
+    const scope = sourceCode.scopeManager.globalScope.childScopes.find(scope => scope.type === "module");
+    variable = scope?.set.get(node.name);
+  } else {
+    variable = sourceCode.getScope(node).references.find(ref => ref.identifier === node)?.resolved;
+  }
+  if (variable?.defs.length !== 1) return;
+  const definition = variable.defs[0];
+  const declaration = definition.node;
+  if (definition.parent?.kind !== "const" || declaration.id?.type !== "Identifier" ||
+    declaration.init?.type !== "ObjectExpression") return;
+  if (template) {
+    const setup = sourceCode.parserServices.getDocumentFragment().children.find(element =>
+      element.type === "VElement" && element.name === "script" &&
+      element.startTag.attributes.some(attribute => attribute.key.name === "setup"));
+    if (!setup || declaration.range[0] < setup.range[0] || declaration.range[1] > setup.range[1]) return;
+  }
+  // const alone does not rule out a property write or a mutable alias.
+  for (const ref of variable.references) {
+    if (ref.init || ref.vueUsedInTemplate) continue;
+    const use = ref.identifier.parent;
+    if (use?.type !== "JSXSpreadAttribute" && !(use?.type === "UnaryExpression" && use.operator === "void")) return;
+  }
+  const { properties } = declaration.init;
+  if (properties.some(property => property.type !== "Property" || property.computed)) return;
+  return declaration.init;
+}
+
+function bespokeButton({ add, sourceCode }) {
   const check = (node, tag, attributes) => {
     if (tag === "button") add(node, "<button>");
     else if (tag === "a" && attributes.some(({ name, value }) => (name === "role" ? value === "button" : STYLING_ATTRIBUTES.test(name)))) add(node, "<a>");
@@ -276,8 +317,9 @@ function bespokeButton({ add }) {
   return {
     template: {
       VElement(node) {
+        if (node.rawName !== "a" && node.rawName !== "button") return;
         const attributes = node.startTag.attributes.flatMap((attribute) => attribute.directive && attribute.key.name.name === "bind" && !attribute.key.argument
-          ? objectAttributes(attribute.value?.expression) : [{
+          ? objectAttributes(boundObject(attribute.value?.expression, sourceCode)) : [{
           name: attribute.directive ? attribute.key.argument?.name : attribute.key.name,
           value: attributeValue(attribute.value),
         }]);
@@ -286,10 +328,11 @@ function bespokeButton({ add }) {
     },
     script: {
       JSXOpeningElement(node) {
+        if (node.name.type !== "JSXIdentifier" || !["a", "button"].includes(node.name.name)) return;
         const attributes = node.attributes.flatMap((attribute) => attribute.type === "JSXSpreadAttribute"
-          ? objectAttributes(attribute.argument) : [{ name: attribute.name.name, value: attributeValue(attribute.value) }])
+          ? objectAttributes(boundObject(attribute.argument, sourceCode)) : [{ name: attribute.name.name, value: attributeValue(attribute.value) }])
           .map((attribute) => ({ ...attribute, name: attribute.name === "className" ? "class" : attribute.name }));
-        check(node, node.name.type === "JSXIdentifier" ? node.name.name : undefined, attributes);
+        check(node, node.name.name, attributes);
       },
     },
   };

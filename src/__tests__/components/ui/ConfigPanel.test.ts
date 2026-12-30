@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createPinia, disposePinia } from "pinia";
 import { nextTick, provide, reactive, toRefs } from "vue";
 import { createTestWrapper } from "../../helpers/test-utils";
 import ConfigPanel from "@/components/ConfigPanel.vue";
@@ -247,6 +248,30 @@ describe("ConfigPanel.vue", () => {
       .vm.$emit("update:modelValue", false);
     expect(visualConfigStore.updateDeckControl).toHaveBeenCalledWith("showRests", false);
     expect(wrapper.find('[data-testid="deck-control-durationMode"]').exists()).toBe(false);
+  });
+
+  it.each([true, false])("keeps Loop Timing local only in the guide (specimen=%s)", async (specimen) => {
+    const key = "emotitone-loop-timing";
+    const saved = JSON.stringify({ $version: 1, data: { value: 35 } });
+    const guide = createPinia();
+    localStorage.setItem(key, saved);
+    try {
+      wrapper = createTestWrapper(ConfigPanel, { props: specimen ? { visualConfigPinia: guide } : {} });
+      wrapper.getComponent({ name: "TabbedOverlayPanel" }).vm.$emit("update:modelValue", "deck");
+      await nextTick();
+      const dial = wrapper.getComponent('[data-testid="deck-control-loopTiming"]');
+      expect(dial.props("modelValue")).toBe(specimen ? 0 : 35);
+      dial.vm.$emit("update:modelValue", 75);
+      await nextTick();
+      expect(dial.props("modelValue")).toBe(75);
+      window.dispatchEvent(new Event("pagehide"));
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual({
+        $version: 1, data: { value: specimen ? 35 : 75 },
+      });
+    } finally {
+      disposePinia(guide);
+      localStorage.removeItem(key);
+    }
   });
 
   it("promotes each Stage group into a focused destination", () => {

@@ -648,11 +648,18 @@ and PCM capture, as #140 and the spike do.
 2. **What Burooj posts.** Attacks lost and doubled, mute and solo from tap to
    audible change, worklet render cost per quantum, memory with the piano,
    and frame pacing. The worklet records render cost per quantum as a
-   histogram, and the p99 and maximum are compared with the budget derived from the measured sample rate (128 frames:
-   2.9 ms at 44.1 kHz, 2.67 ms at 48 kHz).
-   There is no portable underrun counter, so dropouts are also counted by
-   ear.
-3. **Test cases:**
+   histogram. With the performance clock, compare p99 and maximum with the
+   budget for 128 frames at the measured rate (2.9 ms at 44.1 kHz or
+   2.67 ms at 48 kHz). Record Date-only readings without grading them.
+   This measures the processor callback alone. Browser mixing, native effects
+   outside the worklet and device output share that deadline. Check the
+   separate whole-graph underrun row in `src/lab/phoneGate/report.ts`.
+   A nonzero counter fails. When the browser exposes no counter, record
+   clock slip and gaps as estimates and report listening observations
+   separately. A fast callback alone cannot establish end-to-end timing.
+3. **Workloads.** The preview uses four piano members at 100 BPM
+   (`src/lab/phoneGate/fixtures.ts`). Report additional stress cases
+   separately and identify which were actually run, including any of these:
    - eight dense members;
    - sampled and soundfont instruments;
    - release tails;
@@ -667,8 +674,10 @@ and PCM capture, as #140 and the spike do.
 1. **Dependencies.** `package.json` and `bun.lock` have no `@strudel/*` or
    `superdough`. The three patches and `src/types/strudel.d.ts` are deleted.
    The audio-lab harnesses listed in §1 are retired or rewritten.
-   `rg "@strudel|superdough" src audio-lab` then finds only notation text and
-   docs.
+   Check runtime sources and executable lab code with
+   `rg -n '@strudel|superdough' src audio-lab -g '*.ts' -g '*.vue' -g '*.js' -g '*.mjs' -g '*.tsx'`.
+   Inspect any hits for imports or runtime use. Historical reports and JSON
+   receipts retain the original package names.
 2. **Same text.** "Open in Strudel" produces the same code text as the
    BJS-492 snapshot.
 3. **Bundle and memory.** Bundle size is posted before and after, and the
@@ -727,11 +736,10 @@ the AGPL code. The open question is only the unlicensed GM fonts (finding 3).
   to the thread that renders every voice. A quantum that overruns is an
   audible dropout, not a late note. The cost is a few binary searches per
   member, which is small next to resampling voices, but nobody has measured it
-  on a phone. The phone gate measures render cost per quantum and listens for
-  dropouts with eight members, including more distinct sampled instruments
-  than the residency cap. The mitigations are
-  that the worklet already caps voices at 64 with steal fades, and the effect
-  buses stay native.
+  on every target phone. The four-member phone gate measures callback
+  cost and asks about audible dropouts. A separate eight-member stress
+  case with more distinct sampled instruments than the residency cap must
+  distinguish refused banks from missed deadlines.
 - **GC on the audio thread.** Table swaps allocate in the worklet by design.
   A structured clone arrives on the audio thread, and a key or mode bend
   rebuilds every member at once. Bound it:
@@ -756,11 +764,12 @@ the AGPL code. The open question is only the unlicensed GM fonts (finding 3).
 - **Tempo change mid-gate (minor).** A note's gate length is computed in
   frames at its onset. A tempo change during the note doesn't rescale it, so
   that one note ends at its old-tempo length.
-- **iOS interruptions.** The worklet path only resumes a "suspended" context
-  today (spec W5). An "interrupted" context after a call stops the transport's
-  clock as well. Resume handling is W5 work, but the transport must survive it.
-  On resume, its frame anchor continues, and bars resume from where the clock
-  stopped. Test this in the phone gate.
+- **iOS interruptions.** BJS-507's `resumeAudioContext` in
+  `src/services/audioLifecycle.ts` handles both suspended and interrupted
+  contexts. It verifies the running state and waits for registered recovery
+  work, including a sample-rate change. A closed context cannot resume.
+  Test a real call and route change in the phone gate. Check that bars
+  continue from the frozen audio clock without lost or doubled attacks.
 - **Messages under main-thread stalls.** Commands are not lost, but the UI's
   view lags. A tap during a stall is delivered when the main thread frees up.
   The worklet can't help with input that the main thread hasn't received.

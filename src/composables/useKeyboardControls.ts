@@ -43,7 +43,7 @@ const KEYBOARD_OWNER_SCOPE = "keyboard";
  * Its key repeat must not revive the note; a fresh press always plays.
  */
 const BLOCKING_RELEASES = new Set<PerformerReleaseReason>([
-  "locked", "silent", "missing-key-up", "instrument-change",
+  "locked", "silent", "missing-key-up", "instrument-change", "renderer-reset",
 ]);
 
 /**

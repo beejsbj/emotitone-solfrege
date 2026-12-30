@@ -282,6 +282,27 @@ describe("useKeyboardControls", () => {
     controls.cleanupKeyboardListeners();
   });
 
+  it("blocks only the handled Delete key's repeats until its keyup", async () => {
+    const controls = mountControls(ref(4));
+    const held = { key: "Delete", code: "Delete", cancelable: true };
+    const claimed = new KeyboardEvent("keydown", held);
+    claimed.preventDefault();
+    await controls.handleKeyDown(claimed);
+    await controls.handleKeyDown(new KeyboardEvent("keydown", { ...held, repeat: true }));
+    expect(mockPatternsStore.undoLastNote).not.toHaveBeenCalled();
+
+    // A different physical Delete still repeats, and releasing it leaves the block intact.
+    const other = { ...held, code: "NumpadDecimal" };
+    await controls.handleKeyDown(new KeyboardEvent("keydown", { ...other, repeat: true }));
+    controls.handleKeyUp(new KeyboardEvent("keyup", other));
+    await controls.handleKeyDown(new KeyboardEvent("keydown", { ...held, repeat: true }));
+    expect(mockPatternsStore.undoLastNote).toHaveBeenCalledOnce();
+
+    controls.handleKeyUp(new KeyboardEvent("keyup", held));
+    await controls.handleKeyDown(new KeyboardEvent("keydown", { ...held, repeat: true }));
+    expect(mockPatternsStore.undoLastNote).toHaveBeenCalledTimes(2);
+  });
+
   it("does not turn modified keyboard shortcuts into notes", async () => {
     const controls = mountControls(ref(4));
     const shortcuts = [

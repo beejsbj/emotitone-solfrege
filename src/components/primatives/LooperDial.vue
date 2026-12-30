@@ -15,7 +15,6 @@
     @pointercancel="cancel"
     @lostpointercapture="cancel"
     @keydown.delete.prevent="remove"
-    @keydown.backspace.prevent="remove"
     @contextmenu.prevent
     @click="tap"
   >
@@ -48,9 +47,9 @@ import { triggerUIHaptic } from "@/utils/hapticFeedback";
  * can be played in rhythm; a double-tap brings the pattern to the desk (its
  * second tap undoes the first tap's mute); a hold solos it for as long as it is
  * held; a fast flick off the left edge removes it. From the keyboard, Enter or
- * Space mutes and Delete removes. Vertical movement is reserved for the loop's
- * volume (a follow-up), so it does nothing yet. Props in, gestures out: the
- * Looper decides what each gesture does.
+ * Space mutes. Vue's .delete matches both Delete and Backspace for removal.
+ * Vertical movement is reserved for the loop's volume (a follow-up), so it
+ * does nothing yet. The Looper decides what each gesture does.
  *
  * Ending (BJS-598): a pattern fading out under Stop All keeps its place while
  * it is heard, and its record dims to nothing over the fade on the sound's own

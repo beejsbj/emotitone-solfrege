@@ -59,8 +59,8 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
     CHORD_ROW_KEYS.map((key, index) => [key.code, index]),
   );
 
-  // Ignored mapped keys must not start a note from OS key repeat after a lock
-  // or modifier clears; a key-up or a fresh (non-repeat) keydown lifts it.
+  // A key ignored or used elsewhere must not start playing or undoing on
+  // OS key repeat. A keyup or a fresh (non-repeat) keydown lifts the block.
   const blockedKeys = new Set<string>();
 
   const getKeyboardMapping = (): KeyboardMapping => qwertyNoteMapping({
@@ -105,7 +105,16 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
     const chordIndex = chordKeyIndex.get(key);
 
     if (event.key === "Backspace" || event.key === "Delete") {
+      // The focused notice or dial can disappear before keyup. Its repeats
+      // then land on the page, where they must not start undoing the take.
+      const code = key || event.key;
+      if (event.defaultPrevented) {
+        blockedKeys.add(code);
+        return Promise.resolve();
+      }
       event.preventDefault();
+      if (event.repeat && blockedKeys.has(code)) return Promise.resolve();
+      blockedKeys.delete(code);
       phrasesStore.undoLastNote();
       return Promise.resolve();
     }
@@ -166,7 +175,7 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
 
   const handleKeyUp = (event: KeyboardEvent) => {
     const key = event.code;
-    if (blockedKeys.delete(key)) return;
+    if (blockedKeys.delete(key || event.key)) return;
     performer.release(ownerFor(key));
   };
 

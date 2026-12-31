@@ -96,6 +96,8 @@ function sharedPhraseData(data: unknown): unknown {
 }
 
 export interface PhraseCodecOptions {
+  /** Already loaded, immutable sources. Never written to the shelf. */
+  library?: readonly Phrase[];
   /** Ids this tab still points at (the Looper's playing set); a merge never releases them. */
   protectedIds?: () => ReadonlySet<string>;
 }
@@ -103,7 +105,7 @@ export interface PhraseCodecOptions {
 export function phraseCodec(
   defaults: () => PersistedPhraseState,
   context: () => PhraseContext,
-  { protectedIds = () => new Set() }: PhraseCodecOptions = {},
+  { protectedIds = () => new Set(), library }: PhraseCodecOptions = {},
 ) {
   return defineCodec<PersistedPhraseState>({
     key: "phrases",
@@ -134,7 +136,7 @@ export function phraseCodec(
       };
     },
     merge: (base, ours, theirs) => mergePhraseStates(base, ours, theirs, {
-      savedPhrase, savedNote, protectedIds, context, now: Date.now(),
+      savedPhrase, savedNote, protectedIds, library, context, now: Date.now(),
     }),
     shared: sharedPhraseData,
     migrations: { 0: (data) => data, 1: (data) => data },
@@ -171,7 +173,7 @@ export function createPhrasePersistence(
   context: () => PhraseContext,
   options: PhrasePersistenceOptions = {},
 ) {
-  const { onMeasure, onStored, onPending, protectedIds, storage: base = persistentStorage, ...binding } = options;
+  const { onMeasure, onStored, onPending, protectedIds, library, storage: base = persistentStorage, ...binding } = options;
   let asked = false;
   // Whether the current load or save has already told onStored its outcome.
   let told = false;
@@ -207,7 +209,7 @@ export function createPhrasePersistence(
   // Whoever listens for the outcome shows it: the shelf notice carries a
   // phrase failure, so the shared storage Sticker does not repeat it.
   const release = onStored ? claimSaveFailureNotice("phrases") : () => {};
-  const persisted = createPersistedBinding(phraseCodec(defaults, context, { protectedIds }), {
+  const persisted = createPersistedBinding(phraseCodec(defaults, context, { protectedIds, library }), {
     storage,
     // A one-off save still writes the merged state. Anything that saves again
     // from its own memory (the store) must pass adopt, or its next save would

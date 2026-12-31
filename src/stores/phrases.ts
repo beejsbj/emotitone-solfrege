@@ -218,6 +218,7 @@ export const usePhrasesStore = defineStore(
       },
       onPending: (pending) => { saveQueued.value = pending; },
       protectedIds: () => protectedIdsProvider.value(),
+      library: libraryPhrases,
       // Another tab's sketches, merged in (BJS-575); see docs/persistence-codec.md.
       adopt: (state) => {
         book.value = onWorkingSound(state.book);

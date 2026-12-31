@@ -36,6 +36,7 @@ export interface PhraseMergeOptions {
   savedNote: (note: PatternNote) => unknown;
   /** Ids this tab still points at (the Looper's playing set). Never released by a merge. */
   protectedIds: () => ReadonlySet<string>;
+  library?: readonly Phrase[];
   /** Context for a fresh take, when the other tab moved this tab's take away. */
   context: () => PhraseContext;
   now: number;
@@ -105,13 +106,15 @@ const isModeBase = (value: unknown): value is ModeBase => isRecord(value) && Arr
  */
 function mergeModeBase(base: Phrase | undefined, ours: Phrase, theirs: ModeBase, options: PhraseMergeOptions): ModeBase {
   const own = toRaw(ours).modeBase;
-  const notes = own
-    ? mergeNoteList(base?.modeBase?.notes, own.notes, own.notes.map(options.savedNote), theirs.notes, options)
-    : mergeNoteList(
-      base?.modeBase?.notes ?? base?.notes, ours.notes, ours.notes.map(options.savedNote), theirs.notes, options,
-    // A copy: modeBase must never share a note object with the live take.
-    ).map((note) => cloneNote(toRaw(note)));
-  return { ...theirs, notes };
+  // A local release can race the arrival of the first snapshot. It belongs
+  // in the take, never in the other desk's original control material.
+  const captured = new Set(theirs.notes.map(note => note.id));
+  const source = own?.notes ?? ours.notes.filter(note => captured.has(note.id));
+  const notes = mergeNoteList(
+    base?.modeBase?.notes ?? (own ? undefined : base?.notes),
+    source, source.map(options.savedNote), theirs.notes, options,
+  );
+  return { ...theirs, notes: own ? notes : notes.map(note => cloneNote(toRaw(note))) };
 }
 
 /**
@@ -292,6 +295,67 @@ export function mergePhraseStates(
   // tab opens a fresh take.
   const takeAt = book.phrases.findIndex((phrase) => phrase.id === book.takeId);
   const take = book.phrases[takeAt];
+  // An untouched fork is normally disposable on navigation. Once another
+  // tab adds or removes notes, the merged copy is no longer just its source.
+  // Keep this tab's ownership and clocks, never the other tab's recorder.
+  const { origin, edited, liveNoteIds } = mine.recorder;
+  if (take && take.shelf !== "kept" && (origin === "kept" || origin === "library")) {
+    const local = mine.phrases.find(phrase => phrase.id === take.id);
+    if (local && local !== take) {
+      const ids = new Set(local.notes.map(note => note.id));
+      // Recent is already a saved edit, even if both desks undid the
+      // same note or recording and Undo left the original IDs in place.
+      // Reopening Recent moves it to the desk but retains closedAt.
+      const changed = take.shelf === "recent" || take.closedAt !== undefined
+        || local.notes.length !== take.notes.length || take.notes.some(note => !ids.has(note.id));
+      // Retirement clears the other desk's snapshot, but this desk is
+      // still open. Keep the original pitches of surviving loaded notes.
+      // Before the first remap the loaded copy itself supplies that base.
+      const incoming = other.book.phrases.find(phrase => phrase.id === take.id)?.modeBase;
+      const snapshot = take.modeBase ?? local.modeBase ?? incoming ?? (changed ? local : undefined);
+      if (snapshot) {
+        // Edits beat concurrent Undo in the note merge. If the edited
+        // note survived, recover its source from the desk that kept it.
+        const originals = new Map(snapshot.notes.map(note => [note.id, note]));
+        // Undo here plus retirement there can remove both snapshots.
+        // The last agreed unedited fork still has the original pitches.
+        const agreed = before?.book.phrases.find(phrase => phrase.id === take.id);
+        const loaded = agreed?.modeBase ?? (before?.book.takeId === take.id
+          && before.book.recorder?.edited === false ? agreed : undefined);
+        // Saving Undo first can remove a note even from the agreed copy.
+        // A fork shares note IDs with its immutable source. Use only that
+        // source, in the same context, to fill surviving IDs below.
+        const lineage = local.derivedFrom;
+        const shelf = origin === "kept" ? mine.phrases : options.library;
+        const original = lineage?.shelf === origin
+          ? shelf?.find(phrase => phrase.shelf === origin && phrase.id === lineage.id)
+          : undefined;
+        for (const source of [local.modeBase, incoming, loaded, original]) {
+          if (!source || source === snapshot || !sameJson(source.context, snapshot.context)) continue;
+          for (const note of source.notes) if (!originals.has(note.id)) originals.set(note.id, note);
+        }
+        // Both desks can record before either hears the other. A local
+        // release is no more part of the loaded source than a remote one.
+        if (snapshot === local && Array.isArray(liveNoteIds)) {
+          for (const id of liveNoteIds) originals.delete(id);
+        }
+        const notes = take.notes.flatMap(note => originals.get(note.id) ?? []);
+        if (!take.modeBase || notes.length !== snapshot.notes.length
+          || notes.some((note, i) => note !== snapshot.notes[i])) {
+          take.modeBase = {
+            context: { ...snapshot.context, shape: { ...snapshot.context.shape } },
+            notes: notes.map(note => cloneNote(toRaw(note))),
+          };
+        }
+      }
+      if ((!edited || !liveNoteIds?.length) && changed) {
+        // Remote Undo can shorten the loaded material again. The local
+        // live session, if any, still owns its own base duration.
+        book.recorder = { ...mine.recorder, edited: true,
+          ...(!liveNoteIds?.length && { baseDuration: take.duration }) };
+      }
+    }
+  }
   if (take && take.shelf !== "take" && take.shelf !== "kept") {
     book.phrases[takeAt] = { ...take, shelf: "take" };
   }

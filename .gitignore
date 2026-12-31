@@ -31,5 +31,8 @@ coverage
 .vscode
 .env
 
-# i247 agent factory installation state (i247.yaml)
+# i247 agent factory: installation state at the main checkout, and the delivery queue (i247.yaml)
+.i247/
+.i247.snapshot
+.i247.recovery-original
 .state/

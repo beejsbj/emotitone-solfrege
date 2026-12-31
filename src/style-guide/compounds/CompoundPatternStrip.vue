@@ -25,6 +25,8 @@
       </div>
     </template>
 
+    <PatternStripComparison />
+
     <VariantGrid title="States">
       <VariantCell caption="Background · 34px Loop Dial" stage="ink3">
         <PatternStrip
@@ -70,6 +72,7 @@ import { reactive, ref } from "vue";
 import PatternStrip from "../../components/compounds/PatternStrip.vue";
 import type { PatternStripItem } from "../../components/compounds/PatternStrip.vue";
 import { instrumentIconFor } from "../../components/primatives/instrumentIcon";
+import PatternStripComparison from "./PatternStripComparison.vue";
 import { useMusicColor } from "../../composables/useMusicColor";
 import { chromaticPitchHeight } from "../../services/scalePitch";
 import AnatomyDisplay from "../guide/AnatomyDisplay.vue";
@@ -141,7 +144,7 @@ function rename(pattern: PatternStripItem, name: string) {
 
 const features = [
   { label: "Children", value: "identity, shared instrument-family icon + label, Loop Dial, two small Buttons" },
-  { label: "Surface", value: "51.2px Ink row; no Card shell, notch, metadata, or CodeStrip" },
+  { label: "Surface", value: "51.2px Ink row; shelf, instrument and optional contour" },
   { label: "Spine", value: "4px Music Color from root key plus root octave" },
   { label: "Loop", value: "34px dial between identity and actions, including Current; arc length reads duration and radius reads pitch" },
   { label: "Rename", value: "double-tap selected title or press F2; inline Enter/blur commit" },

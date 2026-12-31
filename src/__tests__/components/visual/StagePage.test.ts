@@ -1,4 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
+import { createCanvas } from "@napi-rs/canvas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defineComponent } from "vue";
 import StagePage from "@/style-guide/StagePage.vue";
@@ -16,6 +17,80 @@ vi.mock("@/style-guide/stage/StageSpecimenCanvas.vue", () => ({
     },
   }),
 }));
+
+describe("Stage lettering comparison", () => {
+  const fonts = Object.getOwnPropertyDescriptor(document, "fonts");
+  const load = vi.fn();
+
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/style-guide/stage?lettering=compare");
+    Object.defineProperty(document, "fonts", {
+      configurable: true, value: { load, check: () => true },
+    });
+  });
+
+  afterEach(() => {
+    window.history.replaceState({}, "", "/");
+    if (fonts) Object.defineProperty(document, "fonts", fonts);
+    else Reflect.deleteProperty(document, "fonts");
+    vi.restoreAllMocks();
+  });
+
+  it("paints the reported, current and proposed labels at Stage sizes without starting the live specimen", async () => {
+    load.mockResolvedValueOnce([{}]);
+    const painted = new Map<HTMLCanvasElement, { stamps: string[]; chord: string }>();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
+      const ctx = createCanvas(166, 116).getContext("2d");
+      const result = { stamps: [] as string[], chord: "" };
+      painted.set(this, result);
+      const fill = ctx.fillText.bind(ctx);
+      vi.spyOn(ctx, "fillText").mockImplementation((text, x, y) => {
+        fill(text, x, y);
+        if (x || y) return; // Ignore the second impression for the Ink offset.
+        expect(ctx.font).toContain("Lets Jazz");
+        if (ctx.font.includes("16px")) {
+          expect(ctx.getTransform().b).not.toBe(0);
+          result.stamps.push(text);
+        } else {
+          expect(ctx.font).toContain("38px");
+          result.chord += text;
+        }
+      });
+      return ctx as unknown as CanvasRenderingContext2D;
+    });
+    const wrapper = mount(StagePage);
+    try {
+      expect(wrapper.find("canvas").exists()).toBe(false);
+      await flushPromises();
+      expect(wrapper.findComponent({ name: "StageSpecimenCanvas" }).exists()).toBe(false);
+      const samples = wrapper.findAll("canvas").map(({ element }) => {
+        const { stamps, chord } = painted.get(element)!;
+        const labels = [...stamps, chord].join(", ");
+        expect(element.getAttribute("aria-label")).toBe(labels);
+        return labels;
+      });
+      expect(samples).toEqual([
+        "m3, M3, Am", "M3, m3, C", "Am7", "Amaj7",
+        "min3, maj3, Amin", "maj3, min3, Cmaj", "Amin7", "Amaj7",
+        "3m, Am7", "3M, AM7",
+      ]);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
+  it("does not present a fallback face for review when Lets Jazz fails to load", async () => {
+    load.mockRejectedValueOnce(new Error("font unavailable"));
+    const wrapper = mount(StagePage);
+    try {
+      await flushPromises();
+      expect(wrapper.get('[role="status"]').text()).toContain("Lets Jazz");
+      expect(wrapper.find("canvas").exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+    }
+  });
+});
 
 describe("Stage real specimen page", () => {
   beforeEach(() => {

@@ -30,3 +30,6 @@ coverage
 *.tsbuildinfo
 .vscode
 .env
+
+# i247 agent factory installation state (i247.yaml)
+.state/

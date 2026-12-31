@@ -70,6 +70,12 @@ export interface PersistenceCodec<T> {
    * tabs never trade writes that differ only per tab. Identity if absent.
    */
   shared?: (data: unknown) => unknown;
+  /**
+   * An unreadable field in otherwise usable data. Return a snapshot carrying
+   * it through an unrelated save, "backup" before replacing it, or undefined
+   * when the stored data needs no repair.
+   */
+  beforeRepair?: (stored: unknown, next: unknown) => { preserve: unknown } | "backup" | undefined;
 }
 
 /** Check a codec's shape once, where it is defined. */
@@ -102,11 +108,13 @@ interface Envelope {
   data: unknown;
 }
 
+function envelopeFor<T>(codec: PersistenceCodec<T>, state: T): Envelope {
+  return { [VERSION_FIELD]: codec.version, data: codec.encode ? codec.encode(state) : state };
+}
+
 /** The exact string a store writes: `{"$version":n,"data":…}`. Throws if encode does. */
 export function encodePayload<T>(codec: PersistenceCodec<T>, state: T): string {
-  const data = codec.encode ? codec.encode(state) : state;
-  const envelope: Envelope = { [VERSION_FIELD]: codec.version, data };
-  return JSON.stringify(envelope);
+  return JSON.stringify(envelopeFor(codec, state));
 }
 
 export type ReadOutcome<T> =
@@ -352,7 +360,7 @@ export type WriteHold =
   /** A newer app wrote the payload; refused for the rest of this page's life. */
   | { reason: "newer"; found: number }
   /** The stored bytes must be backed up first; retried on every save. */
-  | { reason: "needs-backup"; raw: string; label: string; failedKey?: string }
+  | { reason: "needs-backup"; raw: string; label: string; failedKey?: string; partialRepair?: true }
   /** The stored bytes could not be read at all; refused for this page's life. */
   | { reason: "unread" }
   /** A backup was just restored into storage; refused until the page reloads. */
@@ -454,6 +462,9 @@ export function createPersistedBinding<T>(
   // The last payload `prepare` handed out. Stored bytes equal to it are bytes
   // this binding produced: current, readable, nothing to classify or back up.
   let lastEncoded: string | null = null;
+  // Healthy own writes need no reparse. Only a carried-through unreadable
+  // field still needs protection on the next save.
+  let carriedDamage = false;
   // The stored bytes this binding last agreed with: loaded, written, or merged
   // in. A merge's base. Kept as the string and parsed when needed, so nothing
   // in memory can alias (and silently edit) the base.
@@ -506,6 +517,18 @@ export function createPersistedBinding<T>(
   const isForeign = (raw: string | null): raw is string =>
     raw !== null && raw !== lastEncoded && raw !== synced;
 
+  // Undo can make a queued rename safe while a repair backup is in flight.
+  // Only replay a save that can carry the damaged field through unchanged.
+  const canPreserveDamage = (raw: string, state: T): boolean => {
+    try {
+      const previous = lift(raw);
+      if (previous.kind !== "lifted") return false;
+      const repair = codec.beforeRepair?.(previous.data, envelopeFor(codec, state).data);
+      return !!repair && repair !== "backup";
+    } catch {
+      return false;
+    }
+  };
   /** Try to clear the hold. True when writes may proceed. */
   const releaseHold = (): boolean => {
     if (!hold) return true;
@@ -526,6 +549,7 @@ export function createPersistedBinding<T>(
           }
           if (!pendingBackup) {
             const waiting = hold;
+            const requested = queuedState;
             const failureKey = `${codec.key}.backup`;
             pendingBackup = backup(codec.key, waiting.label, waiting.raw, now(), retention)
               .then(() => {
@@ -538,11 +562,8 @@ export function createPersistedBinding<T>(
               })
               .finally(() => {
                 pendingBackup = null;
-                if (!hold && queuedState) {
-                  const latest = queuedState.state;
-                  queuedState = null;
-                  binding.save(latest);
-                }
+                if (!hold || (hold === waiting && waiting.partialRepair && queuedState && queuedState !== requested
+                  && canPreserveDamage(waiting.raw, queuedState.state))) retryQueued();
               });
           }
           return false;
@@ -577,8 +598,7 @@ export function createPersistedBinding<T>(
     }
   };
 
-  /** `own`: the stored bytes are this binding's last write. */
-  interface Prepared { encoded: string; stored: string | null; own: boolean }
+  interface Prepared { encoded: string; unchanged: boolean }
 
   /**
    * Bytes another tab wrote in an older format, or unreadable ones, come from
@@ -591,7 +611,7 @@ export function createPersistedBinding<T>(
     synced = null;
   };
 
-  const prepareWrite = (state: T): Prepared | null => {
+  const prepareWrite = (state: T, mode: "prepare" | "save"): Prepared | null => {
     stampTakenBack();
     if (backup) queuedState = { state };
     // Only a reload can lift this hold. Do not replace a dismissed reload
@@ -609,18 +629,22 @@ export function createPersistedBinding<T>(
       // a good load the next save simply reads again.
       return null;
     }
+    // Undo can remove the need to replace a damaged field. Re-evaluate a
+    // failed partial repair against this save, leaving whole-payload holds intact.
+    if (hold?.reason === "needs-backup" && hold.partialRepair && !pendingBackup) hold = null;
     if (!releaseHold()) return null;
     if (restoredElsewhere()) return null;
     const raw = stored.value;
     const own = raw !== null && raw === lastEncoded;
     if (own) synced = raw;
+    let lifted: Lifted | undefined;
     let merged: { state: T; raw: string; current: boolean } | null = null;
     if (codec.merge) {
       // Bytes another tab wrote are merged in, never written over blindly.
       // An older format is backed up first (the hold below); empty storage
       // (cleared) is not a delete of everything, so this tab writes its own.
       if (isForeign(raw)) {
-        const lifted = lift(raw);
+        lifted = lift(raw);
         if (lifted.kind === "newer") {
           hold = { reason: "newer", found: lifted.found };
         } else {
@@ -656,11 +680,34 @@ export function createPersistedBinding<T>(
       adopt!(state);
     }
     try {
-      const encoded = encodePayload(codec, state);
+      const envelope = envelopeFor(codec, state);
+      let preserving = false;
+      let repairRaw: string | null = null;
+      if (codec.beforeRepair && raw !== null && raw !== backedUpRaw && (!own || carriedDamage)) {
+        lifted ??= lift(raw);
+        const repair = lifted.kind === "lifted" ? codec.beforeRepair(lifted.data, envelope.data) : undefined;
+        if (repair === "backup") {
+          repairRaw = raw;
+        } else if (repair) {
+          envelope.data = repair.preserve;
+          preserving = true;
+        }
+      }
+      const encoded = JSON.stringify(envelope);
+      // A merge can change only this tab's desk. No write means no repair
+      // and no backup. A direct prepare hands out bytes for a caller to write.
+      const unchanged = mode === "save" && changesNothingShared(encoded, raw, own, lifted);
+      if (!unchanged && repairRaw !== null) {
+        hold = { reason: "needs-backup", raw: repairRaw, label: "unreadable", partialRepair: true };
+        // An adopted merge above must also survive the asynchronous retry.
+        if (backup) queuedState = { state };
+        if (!releaseHold()) return null;
+      }
       queuedState = null;
       if (accept && !accept(encoded)) return null;
       lastEncoded = encoded;
-      return { encoded, stored: raw, own };
+      carriedDamage = preserving;
+      return { encoded, unchanged };
     } catch (error) {
       console.error(`Failed to encode "${codec.key}" for saving:`, error);
       reportSaveFailure("unknown", codec.key);
@@ -668,20 +715,20 @@ export function createPersistedBinding<T>(
     }
   };
 
-  const prepare = (state: T): string | null => prepareWrite(state)?.encoded ?? null;
+  const prepare = (state: T): string | null => prepareWrite(state, "prepare")?.encoded ?? null;
 
   /**
    * The stored bytes, which this binding agrees with, already hold everything
    * every tab shares: writing would only trade per-tab parts back and forth.
    */
-  const changesNothingShared = ({ encoded, stored, own }: Prepared): boolean => {
+  const changesNothingShared = (encoded: string, stored: string | null, own: boolean, lifted?: Lifted): boolean => {
     if (!codec.merge || stored === null || stored !== synced) return false;
     if (stored === encoded) return true;
     // Over its own last write a change is this tab's to save; only bytes
     // another tab wrote (loaded or merged in) are worth comparing.
     if (own) return false;
     const ours = lift(encoded);
-    const theirs = lift(stored);
+    const theirs = lifted ?? lift(stored);
     if (ours.kind !== "lifted" || theirs.kind !== "lifted" || theirs.from !== codec.version) return false;
     const shared = codec.shared ?? ((data: unknown) => data);
     return sameJson(shared(ours.data), shared(theirs.data));
@@ -768,9 +815,9 @@ export function createPersistedBinding<T>(
       }
     },
     save(state) {
-      const prepared = prepareWrite(state);
+      const prepared = prepareWrite(state, "save");
       if (!prepared) return false;
-      if (changesNothingShared(prepared)) return true;
+      if (prepared.unchanged) return true;
       if (!storage.write(codec.key, prepared.encoded)) return false;
       // This tab's own write is a base too: without it, a sketch this tab
       // saved and then released would come back from another tab that had only

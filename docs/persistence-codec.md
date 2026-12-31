@@ -24,6 +24,7 @@ A store describes its saved format once:
 | `encode(state)` | State → current-version data. Optional (identity if absent). It may throw. |
 | `migrations` | Keyed by from-version: `migrations[n]` turns version-n data into version n+1. `migrations[0]` lifts data saved before codecs existed. `defineCodec` refuses gaps in the table. |
 | `backupRetention` | Optional per-store override of how many version-labelled migration backups to keep. |
+| `beforeRepair(stored, next)` | Optional. For a partially readable payload, carry the damaged field through an unrelated write or request an unreadable backup before replacing it. |
 | `merge(base, ours, theirs)` | Optional. Reconciles with bytes another tab wrote, instead of writing over them; needs `adopt` on the binding. See "Two tabs". |
 | `shared(data)` | Optional, with `merge`. The part every tab shares; a save that changes none of it is skipped. |
 
@@ -200,6 +201,14 @@ Expression-heavy shelves can pass the budget before 200 phrases. This is not a
 capture from Burooj's phone. Because the figure only times a warning, it is
 provisional: re-measuring on his real shelf, and the browser's actual quota
 headroom, remains a follow-up.
+
+A missing or non-array `recorder.liveNoteIds` on an existing recorder reads as
+an empty list. The take retains its notes, origin, edit flag and base duration.
+The app cannot infer which notes were played from the notes alone. Unrelated
+edits keep the stored field intact. When a new live ID or another take
+replaces it, the exact preceding shelf goes to the usual `unreadable` backup
+first. An older format already gets its migration backup. Healthy lists keep
+their release order and use the existing v2 format.
 
 As decided by Burooj on 2026-10-15, phrase **backups go to IndexedDB**, database
 `emotitone-phrase-backups`, object store `backups`. The active shelf stays in

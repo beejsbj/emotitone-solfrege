@@ -133,6 +133,17 @@ export function phraseCodec(
         book: { ...book, phrases: book.phrases.map(savedPhrase) },
       };
     },
+    beforeRepair(stored, next) {
+      const previous = (stored as PersistedPhraseState | null)?.book;
+      if (!previous?.recorder || Array.isArray(previous.recorder.liveNoteIds)) return;
+      const state = next as PersistedPhraseState;
+      const { book } = state;
+      // A different take or a new live note replaces the damaged field.
+      // Unrelated edits keep it on disk, while the recorder uses [] in memory.
+      if (book.takeId !== previous.takeId || book.recorder.liveNoteIds.length) return "backup";
+      const recorder = { ...book.recorder, liveNoteIds: previous.recorder.liveNoteIds };
+      return { preserve: { ...state, book: { ...book, recorder } } };
+    },
     merge: (base, ours, theirs) => mergePhraseStates(base, ours, theirs, {
       savedPhrase, savedNote, protectedIds, context, now: Date.now(),
     }),

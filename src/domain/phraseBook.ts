@@ -142,6 +142,8 @@ export function ensureSingleTake(
     book.takeId = chosen.id;
     book.recorder ??= freshRecorder("fresh", chosen.duration);
     book.recorder.baseDuration ??= chosen.duration;
+    // A damaged list says nothing about which notes were played or loaded.
+    if (!Array.isArray(book.recorder.liveNoteIds)) book.recorder.liveNoteIds = [];
     // Live wall-clock anchors do not survive a reload.
     book.recorder.wallOrigin = null;
     book.recorder.lastReleaseWall = null;
@@ -824,6 +826,15 @@ export function followControls(
     || !isSameShape(context.shape, live.shape);
   if (!changed) return false;
 
+  // Notes added on another desk or recovered without their live IDs can
+  // outgrow the snapshot. Keep the played context fixed until Undo brings
+  // them back in sync. Rebasing from a lossy remap would erase pitches.
+  if (take.modeBase) {
+    const ids = new Set(take.notes.map(note => note.id));
+    if (take.modeBase.notes.length !== ids.size || take.modeBase.notes.some(note => !ids.has(note.id))) {
+      return false;
+    }
+  }
   // Capture once, before any watcher result can become the next input. This
   // optional snapshot uses the existing phrase/note shape and survives reloads.
   const base = take.modeBase ??= {

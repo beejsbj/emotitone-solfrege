@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectDeleteToStayOnControl } from "../helpers/deckDeleteKey";
 import { mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick, ref } from "vue";
 import { provideUIBeat, UIBeatClock } from "@/composables/useUIBeat";
@@ -226,6 +227,17 @@ describe("LooperDial", () => {
     click(element);
     expect(emitted).toEqual([]);
     wrapper.unmount();
+  });
+
+  it.each(["Delete", "Backspace"])("%s requests removal once without undoing a saved note", async (key) => {
+    const { wrapper, button, emitted, clock } = mountDial();
+    try {
+      await expectDeleteToStayOnControl(button().element, key);
+      expect(emitted).toEqual(["remove"]);
+    } finally {
+      wrapper.unmount();
+      clock.destroy();
+    }
   });
 
   it("from the keyboard: Enter mutes through the native click, Delete removes", async () => {

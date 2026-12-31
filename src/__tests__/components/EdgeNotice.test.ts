@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { expectDeleteToStayOnControl } from "../helpers/deckDeleteKey";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import EdgeNotice from "@/components/compounds/EdgeNotice.vue";
@@ -109,6 +110,12 @@ describe("EdgeNotice", () => {
     pointer(element, "pointerdown", 300);
     pointer(element, "pointerup", 300);
     expect(notice.emitted("dismiss")).toBeUndefined();
+  });
+
+  it.each(["Delete", "Backspace"])("%s dismisses once without undoing a saved note", async (key) => {
+    const notice = render();
+    await expectDeleteToStayOnControl(notice.element, key);
+    expect(notice.emitted("dismiss")).toHaveLength(1);
   });
 
   it("dismisses from the keyboard with Escape or Delete, and says how", async () => {

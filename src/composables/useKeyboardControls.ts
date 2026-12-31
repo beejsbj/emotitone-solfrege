@@ -62,6 +62,9 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
   // Ignored mapped keys must not start a note from OS key repeat after a lock
   // or modifier clears; a key-up or a fresh (non-repeat) keydown lifts it.
   const blockedKeys = new Set<string>();
+  // A control can disappear while its key is down. Even after window blur,
+  // repeats still belong to that control until keyup or a new press.
+  const handledDeletes = new Set<string>();
 
   const getKeyboardMapping = (): KeyboardMapping => qwertyNoteMapping({
     degreeCount: musicStore.currentScale.degreeCount,
@@ -98,17 +101,24 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
 
   /** Resolves once the press this key started has settled. */
   const handleKeyDown = (event: KeyboardEvent): Promise<void> => {
-    if (isEditableTarget(event.target)) return Promise.resolve();
+    const editable = isEditableTarget(event.target);
+    if (event.key === "Backspace" || event.key === "Delete") {
+      const code = event.code || event.key;
+      if (editable || event.defaultPrevented) {
+        handledDeletes.add(code);
+        return Promise.resolve();
+      }
+      event.preventDefault();
+      if (event.repeat && handledDeletes.has(code)) return Promise.resolve();
+      handledDeletes.delete(code);
+      phrasesStore.undoLastNote();
+      return Promise.resolve();
+    }
+    if (editable) return Promise.resolve();
 
     const key = event.code;
     const owner = ownerFor(key);
     const chordIndex = chordKeyIndex.get(key);
-
-    if (event.key === "Backspace" || event.key === "Delete") {
-      event.preventDefault();
-      phrasesStore.undoLastNote();
-      return Promise.resolve();
-    }
 
     if (event.metaKey) watchForMissingKeyUps();
 
@@ -166,6 +176,7 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
 
   const handleKeyUp = (event: KeyboardEvent) => {
     const key = event.code;
+    handledDeletes.delete(key || event.key);
     if (blockedKeys.delete(key)) return;
     performer.release(ownerFor(key));
   };
@@ -195,6 +206,7 @@ export function useKeyboardControls(mainOctave: Ref<number>) {
     unsubscribe = undefined;
     performer.releaseAllFor(KEYBOARD_OWNER_SCOPE, "teardown");
     blockedKeys.clear();
+    handledDeletes.clear();
   };
 
   onMounted(setupKeyboardListeners);
